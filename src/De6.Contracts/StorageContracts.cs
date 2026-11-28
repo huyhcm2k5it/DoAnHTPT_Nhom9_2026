@@ -17,7 +17,7 @@ public sealed record AuthenticatedPeerAuthority(int SenderNodeId, AcceptedAuthor
 public sealed record StoreApplyResult(PersistedEvent Event, bool ExistingResult);
 public sealed record StoredResultSnapshot(long AppliedIndex, Guid RequestId, string OwnerId,
     long LogIndex, ReadOnlyMemory<byte> ResultPayload);
-public sealed record ReservationsSnapshot(long AppliedIndex, IReadOnlyList<ReservationData> Reservations);
+public sealed record ReservationsSnapshot(Guid DatasetId, long Epoch, long AppliedIndex, IReadOnlyList<ReservationData> Reservations);
 
 /// <summary>Pure synchronous decision; runs on SQL state within the primary transaction. No I/O.</summary>
 public interface IBookingDecisionEngine
@@ -42,11 +42,17 @@ public interface IStoreAccessGate
 {
     IDisposable EnterPrimary(AcceptedAuthority authority, long expectedNextIndex);
     IDisposable EnterAppend(AuthenticatedPeerAuthority peer);
-    IDisposable EnterReplay(RecoveryContext context);
+    IDisposable EnterReplay(AuthenticatedPeerIdentity authenticatedSource, RecoveryContext context);
     IDisposable EnterSnapshot(long expectedIndex);
     IDisposable EnterRecoveryInspection();
     IDisposable EnterMaintenance(long expectedIndex);
     void Block(string reason);
+}
+
+/// <summary>Updates the local applied cursor while SQL still holds the access lease.</summary>
+public interface ILocalApplyProgress
+{
+    void RecordLocalAppliedIndex(long index);
 }
 
 public sealed record DurableResultView(Guid RequestId,string OwnerId,string CommandHash,long LogIndex,ReadOnlyMemory<byte> ResultPayload);
@@ -64,7 +70,8 @@ public interface IBookingStore
         long expectedNextIndex, CancellationToken cancellation = default);
     Task<AppliedReceipt> AppendAndApplyAsync(PersistedEvent entry, AuthenticatedPeerAuthority peer,
         CancellationToken cancellation = default);
-    Task<AppliedReceipt> ApplyReplayEntryAsync(PersistedEvent entry, RecoveryContext context,
+    Task<AppliedReceipt> ApplyReplayEntryAsync(PersistedEvent entry, AuthenticatedPeerIdentity authenticatedSource,
+        RecoveryContext context,
         CancellationToken cancellation = default);
     Task<StableSnapshot> ReadStableSnapshotAsync(long expectedIndex, CancellationToken cancellation = default);
     Task<StoredResultSnapshot?> ReadStableResultAsync(Guid requestId, string owner, long expectedIndex,

@@ -31,14 +31,23 @@ public sealed class ClientLoginService
             port,
             expectedSha256,
             cancellationToken).ConfigureAwait(false);
+        return await LoginAsync(connection.Channel, username, password, datasetId, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<ClientSession> LoginAsync(IFrameChannel channel, string username, string password,
+        Guid datasetId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        ArgumentException.ThrowIfNullOrWhiteSpace(username);
+        ArgumentException.ThrowIfNullOrWhiteSpace(password);
 
         Guid correlationId = Guid.NewGuid();
         ReadOnlyMemory<byte> request = _protocol.CreateLoginRequest(
             new ClientLoginRequest(username, password, datasetId),
             Guid.NewGuid(),
             correlationId);
-        await connection.Channel.WriteFrameAsync(request, cancellationToken).ConfigureAwait(false);
-        ReadOnlyMemory<byte> response = await connection.Channel.ReadFrameAsync(cancellationToken).ConfigureAwait(false);
+        await channel.WriteFrameAsync(request, cancellationToken).ConfigureAwait(false);
+        ReadOnlyMemory<byte> response = await channel.ReadFrameAsync(cancellationToken).ConfigureAwait(false);
         ClientSession session = _protocol.ParseLoginResponse(response, datasetId, correlationId);
         if (session.DatasetId != datasetId || session.IsExpired())
             throw new InvalidDataException("Login response returned an invalid or expired session.");

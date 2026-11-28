@@ -6,7 +6,7 @@ Nguồn sách là ND14/ND12 và sách Nguyễn Xuân Anh, *Bài giảng Hệ th�
 
 ## Huy về durable Apply và receipt
 
-Giải thích transaction ghi event/result/projection, thời điểm commit bền vững, cách receiver xử lý duplicate/GAP/conflict và vì sao ACK chỉ được tạo sau receipt từ store. Liên hệ `SqlBookingStore`, `AppendAndApplyAsync`, T11, T13–T15 và oracle SQL. Nêu giới hạn của một node local.
+Một lần Apply lưu event, kết quả và projection trong cùng transaction. Receiver chỉ trả receipt khi SQL đã commit và cập nhật mốc LocalApplied của Control. Nếu ACK bị mất sau commit, lần retry giữ nguyên EventId và bytes. Backup đối chiếu bản đã ghi rồi trả receipt cùng nội dung mà không Apply lại. GAP báo index cần tiếp theo. Conflict giữ dữ liệu cũ và đóng cổng. LocalApplied và receipt là các bằng chứng để coordinator kiểm hai bản sao trước khi trả FINAL. [Lý thuyết, trace T11/T13–T15 và oracle phía Huy](01_huy_giao_tac.md)
 
 ## Gia Quân về replication và FINAL
 
@@ -14,7 +14,9 @@ Giải thích sender chuyển đúng event đã tạo, backup trả receipt kh�
 
 ## Đức An về recovery và fencing
 
-Giải thích Bully chỉ chọn candidate, quyền writer cần fencing và kiểm tra manifest/readback. Recovery so hai participant ở cùng mốc K, dùng RecoveryContext để replay lịch sử mà không cấp quyền phục vụ cho node phục hồi. Liên hệ Cluster.Control, T18, T20–T25, T28 và giới hạn khi thiếu participant hoặc prefix conflict.
+Bully chọn ứng viên theo ID. Sau khi xác minh primary cũ đã bị cách ly, `ClusterRecoveryPlanner` so hash và digest của hai lịch sử đã freeze tại từng index chung. Ví dụ, S2 thắng bầu nhưng chỉ có log đến K−1, còn S1 có log đến K. Nếu hai lịch sử khớp đến K−1, S1 là nguồn replay và S2 vẫn là ứng viên. `RecoveryContext` giới hạn replay theo RunId, peer nguồn đã xác thực và mốc đích. S2 giữ cổng nghiệp vụ đóng trong thời gian này.
+
+Khi cả hai node đã khớp đến K, `RecoveryManifestCoordinator` ghi và đọc lại cùng manifest trên cả hai trước khi cấp quyền kích hoạt. Nếu lần ghi thứ hai lỗi, thử lại bằng chính RunId và nội dung cũ. Nếu chỉ còn một participant, hoặc hash hay digest lệch tại cùng index, giữ cổng đóng. Node quay lại với đuôi xung đột cần archive và kế hoạch repair trước khi admit. Các trường hợp trên tương ứng T18, T20–T26 và T28. Xem [trace và giới hạn kiểm chứng của phần Đức An](03_duc_an_bully.md).
 
 ## Trace cần hoàn thiện
 

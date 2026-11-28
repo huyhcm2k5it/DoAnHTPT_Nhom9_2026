@@ -9,6 +9,21 @@ public sealed class TlsClientNodeConnectionFactory : IClientNodeConnectionFactor
     private readonly Func<TlsClientConnection, NodeEndpoint, CancellationToken, Task> _loginAsync;
     private readonly IClientNodeWireProtocol _wireProtocol;
 
+    public TlsClientNodeConnectionFactory(Func<NodeEndpoint, string> fingerprintResolver,
+        ClientLoginRequest credentials, string expectedOwnerId)
+        : this(fingerprintResolver, async (connection, _, cancellation) =>
+        {
+            var session = await new ClientLoginService(new ClientLoginProtocol()).LoginAsync(
+                connection.Channel, credentials.Username, credentials.Password, credentials.DatasetId, cancellation)
+                .ConfigureAwait(false);
+            if (!string.Equals(session.OwnerId, expectedOwnerId, StringComparison.Ordinal))
+                throw new UnauthorizedAccessException("The account does not match this counter.");
+        }, new ClientNodeWireProtocol())
+    {
+        ArgumentNullException.ThrowIfNull(credentials);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedOwnerId);
+    }
+
     public TlsClientNodeConnectionFactory(
         Func<NodeEndpoint, string> fingerprintResolver,
         Func<TlsClientConnection, NodeEndpoint, CancellationToken, Task> loginAsync,
