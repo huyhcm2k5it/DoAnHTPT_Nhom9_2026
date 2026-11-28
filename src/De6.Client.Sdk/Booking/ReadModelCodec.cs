@@ -36,6 +36,10 @@ public static class ReadModelCodec
     {
         using JsonDocument document = JsonDocument.Parse(result);
         JsonElement root = document.RootElement;
+        Guid datasetId = root.TryGetProperty("datasetId", out JsonElement datasetElement) && datasetElement.ValueKind == JsonValueKind.String
+            ? Guid.Parse(datasetElement.GetString()!) : Guid.Empty;
+        long epoch = root.TryGetProperty("epoch", out JsonElement epochElement) && epochElement.ValueKind == JsonValueKind.Number
+            ? epochElement.GetInt64() : 0;
         long applied = root.GetProperty("appliedIndex").GetInt64();
         List<ReservationData> list = [];
         foreach (JsonElement item in root.GetProperty("reservations").EnumerateArray())
@@ -49,7 +53,7 @@ public static class ReadModelCodec
                 item.GetProperty("createdUtc").GetDateTime().ToUniversalTime(),
                 item.GetProperty("updatedIndex").GetInt64()));
         }
-        return new ReservationsSnapshot(applied, list);
+        return new ReservationsSnapshot(datasetId, epoch, applied, list);
     }
 
     public static byte[] WriteSeats(StableSnapshot snapshot)
@@ -85,6 +89,8 @@ public static class ReadModelCodec
         using (Utf8JsonWriter writer = new(stream))
         {
             writer.WriteStartObject();
+            writer.WriteString("datasetId", snapshot.DatasetId.ToString("N"));
+            writer.WriteNumber("epoch", snapshot.Epoch);
             writer.WriteNumber("appliedIndex", snapshot.AppliedIndex);
             writer.WriteStartArray("reservations");
             foreach (ReservationData item in snapshot.Reservations)

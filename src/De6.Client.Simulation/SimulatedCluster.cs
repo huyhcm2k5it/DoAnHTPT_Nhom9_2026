@@ -44,7 +44,7 @@ public sealed class SimulatedCluster
     public StableSnapshot ReadSeats() => Run(s => new StableSnapshot(s.DatasetId, s.Epoch, s.AppliedIndex,
         s.Seats.OrderBy(x => x.SeatNo).Select(x => new SeatView(1, x.SeatNo, Enum.Parse<SeatStatus>(x.Status, true), x.ReservationId, x.OwnerId, x.Version)).ToArray()));
 
-    public ReservationsSnapshot ReadReservations(string owner) => Run(s => new ReservationsSnapshot(s.AppliedIndex,
+    public ReservationsSnapshot ReadReservations(string owner) => Run(s => new ReservationsSnapshot(s.DatasetId, s.Epoch, s.AppliedIndex,
         s.Reservations.Where(r => r.OwnerId == owner).OrderBy(r => r.CreatedUtc)
             .Select(r => new ReservationData(r.Id, 1, r.SeatNo, r.OwnerId, Enum.Parse<ReservationStatus>(r.Status, true), r.CreatedUtc, r.UpdatedIndex)).ToArray()));
 
