@@ -52,6 +52,7 @@ await Check("K4-T01 - Chỉ chọn node PRIMARY_READY", async () =>
     });
     await using var router = new ClientRouteManager(CreateOptions(dataset), factory);
     ClientNodeStatus status = await router.RefreshPrimaryAsync();
+    await router.DisposeAsync();
     return status.NodeId == 2 && factory.Created.Count == 3 && factory.Created[0].Disposed && factory.Created[2].Disposed;
 });
 
@@ -108,7 +109,7 @@ await Check("K4-T04 - Mất kết nối trả trạng thái outcome uncertain v�
     }
     catch (ClientTransportUncertainException exception)
     {
-        return exception.RequestId == requestId && router.ActiveStatus?.Role == ClientNodeRole.PrimaryReady;
+        return exception.RequestId == requestId && router.ActiveStatus is null && factory.Created.Count == 3;
     }
 });
 
@@ -139,6 +140,7 @@ await Check("K4-T05 - Bỏ response đến muộn từ connection cũ", async ()
     }
     catch (StaleClientResponseException exception)
     {
+        await Task.Delay(50);
         return exception.RequestId == staleRequestId && exception.CorrelationId != Guid.Empty &&
             oldConnection.Disposed && router.ActiveStatus?.NodeId == 1;
     }
@@ -200,6 +202,7 @@ await Check("K4-T08 - Đổi epoch buộc thay connection generation trước kh
     factory.Epoch = 2;
     oldConnection.Epoch = 2;
     ClientEnvelope response = await router.SendAsync(new ClientRequest(Guid.NewGuid(), Payload("{\"type\":\"PING\"}")));
+    await Task.Delay(50);
     return oldConnection.Disposed && factory.Created.Count == 6 &&
         router.ActiveStatus?.Epoch == 2 && response.CorrelationId != Guid.Empty;
 });
@@ -224,10 +227,46 @@ await Check("K4-T09 - Hủy trong lúc chờ response vẫn báo outcome uncerta
     }
     catch (ClientTransportUncertainException exception)
     {
-        return exception.RequestId == requestId && router.ActiveStatus?.Role == ClientNodeRole.PrimaryReady;
+        return exception.RequestId == requestId && router.ActiveStatus is null && factory.Created.Count == 3;
     }
 });
 
+await Check("K4-T10 timeout returns UNKNOWN without awaiting reconnect or blocked disposal", async () =>
+{
+    var factory = new TimeoutFactory(dataset);
+    var router = new ClientRouteManager(CreateOptions(dataset), factory);
+    await router.RefreshPrimaryAsync();
+    using var timeout = new CancellationTokenSource(50);
+    var watch = System.Diagnostics.Stopwatch.StartNew();
+    bool uncertain = false;
+    try { await router.SendAsync(new ClientRequest(Guid.NewGuid(), Payload("{\"type\":\"PING\"}")), timeout.Token).WaitAsync(TimeSpan.FromSeconds(2)); }
+    catch (ClientTransportUncertainException) { uncertain = true; }
+    bool bounded = watch.Elapsed < TimeSpan.FromSeconds(2) && factory.Calls == 3 && router.ActiveStatus is null;
+    factory.Release.TrySetResult(true);
+    await router.DisposeAsync();
+    return uncertain && bounded;
+});
+await Check("K4-T11 refresh obeys caller cancellation even if adapter ignores it", async () =>
+{
+    var factory = new TimeoutFactory(dataset) { HangConnect = true };
+    await using var router = new ClientRouteManager(CreateOptions(dataset), factory);
+    using var timeout = new CancellationTokenSource(50);
+    bool cancelled = false;
+    try { await router.RefreshPrimaryAsync(timeout.Token).WaitAsync(TimeSpan.FromSeconds(2)); }
+    catch (OperationCanceledException) { cancelled = true; }
+    factory.Release.TrySetResult(true);
+    return cancelled && router.ActiveStatus is null;
+});
+
+await Check("K4-T12 unknown follower lag does not invent a routing failure", async () =>
+{
+    var factory=new FakeFactory(dataset,new Dictionary<int,ClientNodeRole> {
+        [1]=ClientNodeRole.PrimaryReady,[2]=ClientNodeRole.BackupReady,[3]=ClientNodeRole.BackupReady }) { FollowerLag=null };
+    await using var router=new ClientRouteManager(CreateOptions(dataset),factory);
+    var status=await router.RefreshPrimaryAsync();
+    var response=await router.SendAsync(new ClientRequest(Guid.NewGuid(),Payload("{\"type\":\"HOLD\",\"tripId\":1,\"seatNo\":1}")));
+    return status.FollowerLag is null && response.SenderId==1;
+});
 Console.WriteLine($"K4 result: {passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
 
@@ -238,6 +277,7 @@ sealed class FakeFactory : IClientNodeConnectionFactory
     public List<FakeConnection> Created { get; } = [];
     public bool SqlHealthy { get; set; } = true;
     public long Epoch { get; set; } = 1;
+    public long? FollowerLag { get; set; } = 0;
 
     public FakeFactory(Guid datasetId, IReadOnlyDictionary<int, ClientNodeRole> roles)
     {
@@ -248,6 +288,7 @@ sealed class FakeFactory : IClientNodeConnectionFactory
     public Task<IClientNodeConnection> ConnectAsync(NodeEndpoint endpoint, CancellationToken cancellationToken)
     {
         var connection = new FakeConnection(endpoint.NodeId, _datasetId, _roles[endpoint.NodeId], SqlHealthy, Epoch);
+        connection.FollowerLag=FollowerLag;
         Created.Add(connection);
         return Task.FromResult<IClientNodeConnection>(connection);
     }
@@ -259,6 +300,7 @@ sealed class FakeConnection : IClientNodeConnection
     private readonly ClientNodeRole _role;
     private readonly bool _sqlHealthy;
     public long Epoch { get; set; }
+    public long? FollowerLag { get; set; } = 0;
     public int NodeId { get; }
     public bool Disposed { get; private set; }
     public bool FailNextSend { get; set; }
@@ -279,7 +321,7 @@ sealed class FakeConnection : IClientNodeConnection
     public Task<ClientNodeStatus> GetClusterStatusAsync(Guid datasetId, CancellationToken cancellationToken)
     {
         return Task.FromResult(new ClientNodeStatus(NodeId, _datasetId, _role, Epoch,
-            _role == ClientNodeRole.PrimaryReady ? NodeId : 1, _sqlHealthy, 10, 10, 0));
+            _role == ClientNodeRole.PrimaryReady ? NodeId : 1, _sqlHealthy, 10, 10, FollowerLag));
     }
 
     public async Task<ClientEnvelope> SendAsync(ClientEnvelope request, CancellationToken cancellationToken)
@@ -315,4 +357,26 @@ sealed class FakeConnection : IClientNodeConnection
         Disposed = true;
         return ValueTask.CompletedTask;
     }
+}
+
+sealed class TimeoutFactory(Guid dataset) : IClientNodeConnectionFactory
+{
+    public int Calls;
+    public bool HangConnect;
+    public TaskCompletionSource<bool> Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public async Task<IClientNodeConnection> ConnectAsync(NodeEndpoint endpoint, CancellationToken token)
+    {
+        Calls++;
+        if (HangConnect || Calls > 3) await Release.Task; // Deliberately uncooperative test adapter.
+        return new TimeoutConnection(endpoint.NodeId, dataset, Release.Task);
+    }
+}
+sealed class TimeoutConnection(int node, Guid dataset, Task release) : IClientNodeConnection
+{
+    public int NodeId => node;
+    public Task<ClientNodeStatus> GetClusterStatusAsync(Guid id, CancellationToken token) => Task.FromResult(
+        new ClientNodeStatus(node, dataset, node == 1 ? ClientNodeRole.PrimaryReady : ClientNodeRole.BackupReady, 1, 1, true, 0, 0, 0));
+    public async Task<ClientEnvelope> SendAsync(ClientEnvelope request, CancellationToken token)
+    { await Task.Delay(Timeout.Infinite, token); throw new Exception(); }
+    public async ValueTask DisposeAsync() => await release;
 }

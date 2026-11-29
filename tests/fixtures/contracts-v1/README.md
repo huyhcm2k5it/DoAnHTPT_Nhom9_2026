@@ -32,3 +32,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1 -Configurat
 The domain harness copies these vectors into its output directory. C# fixture
 checks and controlled coordinator cases are in `WeekOneHandoffTests.cs`.
 G0 still requires each consumer to run and review the same vectors.
+
+`business-errors.result.json` adds independently written canonical result objects
+for five NO_CHANGE business failures. Compare each object's raw UTF-8 bytes
+(not the surrounding array or whitespace) with the actual Domain decision.
+Reservation and ticket IDs are explicitly null for these codes; successful and
+ALREADY_CANCELLED/ALREADY_CONFIRMED results retain their specified IDs.

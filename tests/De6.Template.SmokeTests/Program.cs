@@ -60,6 +60,7 @@ int InvalidStartupExit<T>(string project, string framework, T invalidOptions)
     if (root is null) throw new InvalidOperationException("Run the harness inside the repository after building the full solution.");
     var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
     var app = Path.Combine(root.FullName, "src", project, "bin", configuration, framework, project + ".dll");
+    app = Environment.GetEnvironmentVariable(project == "De6.Server.Host" ? "DE6_TEST_HOST_DLL" : "DE6_TEST_CLIENT_DLL") ?? app;
     var dotnet = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "../../..", "dotnet.exe"));
     var temporary = Path.Combine(Path.GetTempPath(), "de6-invalid-" + Guid.NewGuid().ToString("N") + ".json");
     try

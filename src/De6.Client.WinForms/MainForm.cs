@@ -23,6 +23,7 @@ internal sealed class MainForm : Form
     private readonly ListView _pending = new();
     private readonly TextBox _trace = new();
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 3000 };
+    private readonly CancellationTokenSource _lifetime = new();
     private int _selectedSeat = 1;
     private int _renderedTrace = -1;
 
@@ -51,8 +52,8 @@ internal sealed class MainForm : Form
 
         _controller.Changed += OnControllerChanged;
         _timer.Tick += async (_, _) => await OnTimerAsync();
-        Load += async (_, _) => await RunAsync(() => _controller.StartAsync());
-        FormClosing += (_, _) => { _timer.Stop(); _controller.Changed -= OnControllerChanged; };
+        Load += async (_, _) => await RunAsync(() => _controller.StartAsync(_lifetime.Token));
+        FormClosing += (_, _) => { _lifetime.Cancel(); _timer.Stop(); _controller.Changed -= OnControllerChanged; };
         Render();
         _timer.Start();
     }
@@ -154,10 +155,10 @@ internal sealed class MainForm : Form
         _hold.Text = "Giữ ghế"; _confirm.Text = "Xác nhận mua"; _cancel.Text = "Hủy giữ"; _refresh.Text = "Làm mới";
         foreach (Button b in new[] { _hold, _confirm, _cancel, _refresh }) { b.Width = 130; b.Margin = new Padding(0, 4, 8, 0); }
         Theme.StyleButton(_hold, true); Theme.StyleButton(_confirm, true); Theme.StyleButton(_cancel, false); Theme.StyleButton(_refresh, false);
-        _hold.Click += async (_, _) => await RunAsync(() => _controller.SubmitAsync(BookingAction.Hold, _selectedSeat));
-        _confirm.Click += async (_, _) => await RunAsync(() => _controller.SubmitAsync(BookingAction.Confirm, _selectedSeat));
-        _cancel.Click += async (_, _) => await RunAsync(() => _controller.SubmitAsync(BookingAction.Cancel, _selectedSeat));
-        _refresh.Click += async (_, _) => await RunAsync(() => _controller.RefreshAsync());
+        _hold.Click += async (_, _) => await RunAsync(() => _controller.SubmitAsync(BookingAction.Hold, _selectedSeat, _lifetime.Token));
+        _confirm.Click += async (_, _) => await RunAsync(() => _controller.SubmitAsync(BookingAction.Confirm, _selectedSeat, _lifetime.Token));
+        _cancel.Click += async (_, _) => await RunAsync(() => _controller.SubmitAsync(BookingAction.Cancel, _selectedSeat, _lifetime.Token));
+        _refresh.Click += async (_, _) => await RunAsync(() => _controller.RefreshAsync(_lifetime.Token));
 
         FlowLayoutPanel actions = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.White };
         actions.Controls.AddRange([_selectedLabel, _hold, _confirm, _cancel, _refresh]);
@@ -185,7 +186,7 @@ internal sealed class MainForm : Form
         _resolve.Width = 190;
         Theme.StyleButton(_resolve, false);
         _resolve.Height = 28;
-        _resolve.Click += async (_, _) => await RunAsync(() => _controller.ResolvePendingAsync());
+        _resolve.Click += async (_, _) => await RunAsync(() => _controller.ResolvePendingAsync(_lifetime.Token));
 
         TableLayoutPanel column = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Theme.SkyPale };
         column.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
@@ -244,16 +245,17 @@ internal sealed class MainForm : Form
     private async Task OnTimerAsync()
     {
         if (_controller.Busy || IsDisposed) return;
-        bool unknown = _controller.Pending.Any(p => p.Phase == PendingPhase.Unknown);
-        await RunAsync(() => unknown ? _controller.ResolvePendingAsync() : _controller.RefreshAsync(), quiet: true);
+        bool unknown = _controller.Pending.Any(p => p.Phase is PendingPhase.Unknown or PendingPhase.StorageError);
+        await RunAsync(() => unknown ? _controller.ResolvePendingAsync(_lifetime.Token) : _controller.RefreshAsync(_lifetime.Token), quiet: true);
     }
 
     private async Task RunAsync(Func<Task> action, bool quiet = false)
     {
         try { await action(); }
         catch (OperationCanceledException) { }
-        catch (Exception exception) when (!IsDisposed)
+        catch (Exception exception)
         {
+            if (IsDisposed) return;
             SetStatus($"Lỗi: {exception.Message}", true);
             if (!quiet) MessageBox.Show(this, exception.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
@@ -272,7 +274,7 @@ internal sealed class MainForm : Form
         ClientNodeStatus? node = _controller.NodeStatus;
         _connection.Text = node is null
             ? "Chưa kết nối primary"
-            : $"Primary S{node.NodeId} · epoch {node.Epoch} · stable {node.StableIndex}";
+            : $"Primary S{node.NodeId} · epoch {node.Epoch} · stable {node.StableIndex} · lag {node.FollowerLag?.ToString() ?? "?"}";
 
         IReadOnlyList<SeatCell> cells = _controller.BuildCells();
         for (int i = 0; i < 10; i++) _tiles[i].Bind(cells[i], cells[i].SeatNo == _selectedSeat);
@@ -309,9 +311,11 @@ internal sealed class MainForm : Form
             _pending.Items.Add(item);
         }
         _pending.EndUpdate();
-        _resolve.Enabled = idle && pending.Any(p => p.Phase == PendingPhase.Unknown);
+        _resolve.Enabled = idle && pending.Any(p => p.Phase is PendingPhase.Unknown or PendingPhase.StorageError);
 
-        if (_controller.Last is { } last)
+        if (_controller.LocalError is { } localError)
+            SetStatus(localError, true);
+        else if (_controller.Last is { } last)
             SetStatus($"FINAL · ghế {last.SeatNo}: {last.Text} ({last.Code})", !last.Success);
         else if (pending.Count > 0)
             SetStatus($"{pending.Count} lệnh chưa có kết quả FINAL — chưa được tính là thành công.", false);

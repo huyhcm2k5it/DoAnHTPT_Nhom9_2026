@@ -1,5 +1,6 @@
 using De6.Client.Simulation;
 using De6.Contracts;
+using System.Text.Json;
 
 namespace De6.Client.WinForms;
 
@@ -36,48 +37,79 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
-        if (!demo)
-        {
-            Application.Run(new BookingForm(options));
-            return 0;
-        }
-        return RunDemo(options);
+        return RunClient(options, demo);
     }
 
-    private static int RunDemo(ClientOptions options)
+    private static int RunClient(ClientOptions options, bool demo)
     {
-        using LoginForm login = new(options.ClientId, options.OwnerId, demo: true,
-            (user, password) => DemoAuthenticator.Login(user, password, options.DatasetId));
-        if (login.ShowDialog() != DialogResult.OK || login.Session is not { } session) return 0;
-        if (!StringComparer.Ordinal.Equals(session.OwnerId, options.OwnerId))
+        string root = RepositoryRoot.Find();
+        SimulatedFaults? faults = demo ? new() : null;
+        ClientRouteManager? routes = null;
+        using LoginForm login = new(options.ClientId, options.OwnerId, demo, async (user, password, token) =>
         {
-            MessageBox.Show($"Tài khoản {session.OwnerId} không thuộc quầy C{options.ClientId} (owner {options.OwnerId}).", "Đăng nhập", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return 4;
-        }
-
-        string repositoryRoot = RepositoryRoot.Find();
-        string clientDirectory = Path.Combine(repositoryRoot, options.DataDirectory);
-        FileClientPendingStore store;
-        try { store = new FileClientPendingStore(clientDirectory, options.DatasetId, session.OwnerId); }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or InvalidDataException)
+            if (demo)
+            {
+                var session = DemoAuthenticator.Login(user, password, options.DatasetId);
+                if (session.OwnerId != options.OwnerId) throw new UnauthorizedAccessException("Account does not match this counter.");
+                routes = new ClientRouteManager(options, new SimulatedNodeConnectionFactory(
+                    new SimulatedCluster(Path.Combine(root, "data", "demo"), options.DatasetId), session.OwnerId, faults!));
+                return session;
+            }
+            string path = Environment.GetEnvironmentVariable("DE6_CLIENT_TLS_PINS")
+                ?? throw new InvalidOperationException("Configure DE6_CLIENT_TLS_PINS first.");
+            var pins = JsonSerializer.Deserialize<Dictionary<int, string>>(await File.ReadAllTextAsync(path, token))
+                ?? throw new InvalidDataException("Missing certificate pins.");
+            if (!options.Servers.All(node => pins.ContainsKey(node.NodeId)))
+                throw new InvalidDataException("Certificate pins for all three servers are required.");
+            ClientSession? authenticated = null;
+            var factory = new TlsClientNodeConnectionFactory(node => pins[node.NodeId], async (connection, _, ct) =>
+            {
+                var session = await new ClientLoginService(new ClientLoginProtocol()).LoginAsync(
+                    connection.Channel, user, password, options.DatasetId, ct).ConfigureAwait(false);
+                if (session.OwnerId != options.OwnerId) throw new UnauthorizedAccessException("Account does not match this counter.");
+                authenticated = session;
+            }, new ClientNodeWireProtocol());
+            var candidate = new ClientRouteManager(options, factory);
+            try
+            {
+                await candidate.RefreshPrimaryAsync(token);
+                routes = candidate;
+                return authenticated ?? throw new UnauthorizedAccessException("Login did not establish a session.");
+            }
+            catch { await candidate.DisposeAsync(); throw; }
+        });
+        if (login.ShowDialog() != DialogResult.OK || login.Session is not { } session)
         {
-            MessageBox.Show($"Không mở được pending store của quầy C{options.ClientId}: {exception.Message}\nCó thể quầy này đang chạy ở tiến trình khác.", "Pending store", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return 5;
+            if (routes is not null) Task.Run(() => routes.DisposeAsync().AsTask()).GetAwaiter().GetResult();
+            return 0;
         }
-
-        SimulatedFaults faults = new();
-        SimulatedCluster cluster = new(Path.Combine(repositoryRoot, "data", "demo"), options.DatasetId);
-        ClientRouteManager routes = new(options, new SimulatedNodeConnectionFactory(cluster, session.OwnerId, faults));
-        SdkBookingGateway gateway = new(options, session.OwnerId, store, routes);
-        BookingController controller = new(gateway, session.OwnerId, options.DatasetId, options.ClientId, Path.Combine(clientDirectory, "evidence"));
+        // Simulation must never resolve or resend production pending commands.
+        string clientDirectory = Path.Combine(root, demo ? "data/demo-clients/c" + options.ClientId : options.DataDirectory);
+        BookingController? controller = null;
+        FileClientPendingStore? store = null;
         try
         {
-            Application.Run(new MainForm(controller, faults, demo: true));
+            store = Task.Run(() => new FileClientPendingStore(clientDirectory, options.DatasetId, session.OwnerId))
+                .GetAwaiter().GetResult();
+            var gateway = new SdkBookingGateway(options, session.OwnerId, store, routes!);
+            controller = new BookingController(gateway, session.OwnerId, options.DatasetId, options.ClientId,
+                Path.Combine(clientDirectory, "evidence"));
+            Application.Run(new MainForm(controller, faults, demo));
+            return 0;
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(exception.Message, "Client startup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 5;
         }
         finally
         {
-            Task.Run(() => controller.DisposeAsync().AsTask()).GetAwaiter().GetResult();
+            if (controller is not null) Task.Run(() => controller.DisposeAsync().AsTask()).GetAwaiter().GetResult();
+            else
+            {
+                if (store is not null) Task.Run(() => store.DisposeAsync().AsTask()).GetAwaiter().GetResult();
+                if (routes is not null) Task.Run(() => routes.DisposeAsync().AsTask()).GetAwaiter().GetResult();
+            }
         }
-        return 0;
     }
 }

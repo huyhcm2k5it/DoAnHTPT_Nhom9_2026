@@ -1,0 +1,7 @@
+[
+{"code":"RESERVATION_NOT_FOUND","tripId":1,"seatNo":1,"reservationId":null,"ticketId":null},
+{"code":"NOT_OWNER","tripId":1,"seatNo":1,"reservationId":null,"ticketId":null},
+{"code":"RESERVATION_SEAT_MISMATCH","tripId":1,"seatNo":2,"reservationId":null,"ticketId":null},
+{"code":"RESERVATION_CANCELLED","tripId":1,"seatNo":1,"reservationId":null,"ticketId":null},
+{"code":"TICKET_NOT_CANCELLABLE","tripId":1,"seatNo":1,"reservationId":null,"ticketId":null}
+]

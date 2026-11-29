@@ -6,16 +6,18 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using De6.Booking.Persistence;
+using De6.Cluster.Control;
 using De6.Cluster.Replication;
 using De6.Contracts;
 using De6.Transport.Tcp;
 
 namespace De6.Server.Host;
 
-internal sealed record HostTlsOptions(string CertificatePath, Dictionary<int, string> PeerPins, ClientAccount[] Accounts)
+internal sealed record HostTlsOptions(string CertificatePath, Dictionary<int, string> PeerPins, ClientAccount[] Accounts,
+    Dictionary<string, string>? AdminPins = null)
 {
     public static HostTlsOptions Load(string path) =>
-        JsonSerializer.Deserialize<HostTlsOptions>(File.ReadAllBytes(path), new JsonSerializerOptions(JsonSerializerDefaults.Web))
+        JsonSerializer.Deserialize<HostTlsOptions>(File.ReadAllText(path), new JsonSerializerOptions(JsonSerializerDefaults.Web))
         ?? throw new InvalidDataException("Host TLS configuration is empty.");
 }
 
@@ -41,18 +43,37 @@ internal static class HostTlsRuntime
             [options.NodeId] = certificate.GetCertHashString(HashAlgorithmName.SHA256)
         };
         var authenticator = new PeerCertificateAuthenticator(options.NodeId, pins);
-        var peers = remote.Select(n => new TlsPeer(n, options, tls.PeerPins[n.NodeId], certificate)).ToArray();
+        var adminPins = (tls.AdminPins ?? new Dictionary<string, string>()).ToDictionary(
+            pair => pair.Value.Replace(":", "").Replace(" ", "").ToUpperInvariant(), pair => pair.Key);
+        if (adminPins.Any(pair => pair.Key.Length != 64 || pair.Key.Any(c => !Uri.IsHexDigit(c)) ||
+            string.IsNullOrWhiteSpace(pair.Value) || pair.Value.Length > 32 || pair.Value.Contains('|')) ||
+            pins.Values.Any(pin => adminPins.ContainsKey(pin.Replace(":", "").Replace(" ", "").ToUpperInvariant())))
+            throw new InvalidDataException("Admin certificates must have valid pins distinct from every peer certificate.");
+        var progress = new FollowerProgressTracker(remote.Select(n => n.NodeId));
+        var peers = remote.Select(n => new TlsPeer(n, options, tls.PeerPins[n.NodeId], certificate, progress)).ToArray();
         await using var coordinator = persistence.CreateCoordinator(peers, HasEligibleBackupAsync);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var sqlHealthy = 1;
         var clientDispatcher = new ClientRequestDispatcher(options.DatasetId, options.NodeId, persistence.Control,
-            coordinator, new ClientSessionManager(tls.Accounts), () => Volatile.Read(ref sqlHealthy) == 1);
+            coordinator, new ClientSessionManager(tls.Accounts), () => Volatile.Read(ref sqlHealthy) == 1,
+            followerLag: () =>
+            {
+                var state = persistence.Control.Snapshot;
+                return state.AcceptedAuthority is { } authority && authority.LeaderId == options.NodeId &&
+                    state.Role is ServingRole.PrimaryReady or ServingRole.BackupUnavailable
+                    ? progress.GetMaximumLag(authority, state.LastAppliedIndex) : null;
+            });
         var election = new HostElectionWorker(persistence.Control, options.Nodes, async (id, payload, token) =>
         {
             await peers.Single(peer => peer.TargetNodeId == id).ExchangeAsync(payload, token).ConfigureAwait(false);
         });
+        var recovery = new RecoveryAdminDispatcher(persistence, (id, payload, token) =>
+            peers.Single(peer => peer.TargetNodeId == id).ExchangeAsync(payload, token),
+            Path.Combine(options.DataDirectory, "archives"));
         var peerDispatcher = new PeerRequestDispatcher(options.NodeId, options.DatasetId, persistence.Receiver,
-            () => persistence.Control.Snapshot, election.HandleAsync);
+            () => persistence.Control.Snapshot, async (type, envelope, identity, token) =>
+                await recovery.HandlePeerAsync(type, envelope, identity, token).ConfigureAwait(false) ??
+                await election.HandleAsync(type, envelope, identity, token).ConfigureAwait(false));
         var address = IPAddress.TryParse(local.Host, out var ip)
             ? ip : (await Dns.GetHostAddressesAsync(local.Host, AddressFamily.InterNetwork, stop.Token)).First();
         using var clientListener = new TcpListener(address, local.ClientPort);
@@ -64,7 +85,7 @@ internal static class HostTlsRuntime
         var endpoints = new[]
         {
             ListenAsync(clientListener, false, stop.Token), ListenAsync(peerListener, true, stop.Token),
-            MonitorSqlAsync(stop.Token), election.RunAsync(stop.Token)
+            MonitorSqlAsync(stop.Token), election.RunAsync(stop.Token), MonitorBackupsAsync(stop.Token)
         };
         try { await await Task.WhenAny(endpoints).ConfigureAwait(false); }
         finally
@@ -84,6 +105,24 @@ internal static class HostTlsRuntime
             }
             token.ThrowIfCancellationRequested();
             return false;
+        }
+
+        async Task MonitorBackupsAsync(CancellationToken token)
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
+                {
+                    var snapshot = persistence.Control.Snapshot;
+                    if (snapshot.Role is not (De6.Cluster.Control.ServingRole.PrimaryReady or
+                        De6.Cluster.Control.ServingRole.BackupUnavailable) || snapshot.AcceptedAuthority is not { } authority)
+                        continue;
+                    bool available = await HasEligibleBackupAsync(authority, snapshot.StableIndex, token).ConfigureAwait(false);
+                    persistence.Control.ReportBackupAvailability(authority, snapshot.StableIndex, available);
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         }
 
         async Task ListenAsync(TcpListener listener, bool peerPort, CancellationToken token)
@@ -113,11 +152,16 @@ internal static class HostTlsRuntime
             using (tcp)
             {
                 AuthenticatedPeerIdentity? identity = null;
+                string? operatorId = null;
                 await using var ssl = peerPort
                     ? new SslStream(tcp.GetStream(), false, (_, presented, _, _) =>
                     {
                         if (presented is null) return false;
                         using var remoteCertificate = X509CertificateLoader.LoadCertificate(presented.GetRawCertData());
+                        if (adminPins.TryGetValue(remoteCertificate.GetCertHashString(HashAlgorithmName.SHA256), out var admin) &&
+                            remoteCertificate.NotBefore.ToUniversalTime() <= DateTime.UtcNow &&
+                            remoteCertificate.NotAfter.ToUniversalTime() >= DateTime.UtcNow)
+                        { operatorId = admin; return true; }
                         try { identity = authenticator.Authenticate(remoteCertificate, DateTimeOffset.UtcNow); return true; }
                         catch (UnauthorizedAccessException) { return false; }
                     })
@@ -134,8 +178,10 @@ internal static class HostTlsRuntime
                     await using var channel = new StreamFrameChannel(ssl, leaveOpen: true);
                     if (peerPort)
                     {
-                        if (identity is null) return;
-                        await peerDispatcher.HandleConnectionAsync(channel, identity, token).ConfigureAwait(false);
+                        if (operatorId is not null)
+                            await recovery.HandleConnectionAsync(channel, operatorId, token).ConfigureAwait(false);
+                        else if (identity is not null)
+                            await peerDispatcher.HandleConnectionAsync(channel, identity, token).ConfigureAwait(false);
                     }
                     else
                     {
@@ -146,7 +192,11 @@ internal static class HostTlsRuntime
                     OperationCanceledException or JsonException or InvalidOperationException or FormatException or ArgumentException or
                     UnauthorizedAccessException or KeyNotFoundException or InvalidDataException)
                 {
-                    // A malformed frame, failed handshake, or disconnected peer ends only this connection.
+                    // Log metadata only: exception messages and request bodies may contain secrets.
+                    if (!(ex is OperationCanceledException && token.IsCancellationRequested))
+                        Console.Error.WriteLine(JsonSerializer.Serialize(new { category = "connection_closed",
+                            nodeId = options.NodeId, port = peerPort ? "peer" : "client",
+                            exceptionType = ex.GetType().Name }));
                 }
             }
         }
@@ -174,7 +224,8 @@ internal static class HostTlsRuntime
         }
     }
 
-    private sealed class TlsPeer(NodeEndpoint endpoint, ServerOptions local, string pin, X509Certificate2 certificate) : IPeerChannel
+    private sealed class TlsPeer(NodeEndpoint endpoint, ServerOptions local, string pin, X509Certificate2 certificate,
+        FollowerProgressTracker progress) : IPeerChannel
     {
         public int TargetNodeId => endpoint.NodeId;
 
@@ -184,11 +235,18 @@ internal static class HostTlsRuntime
             {
                 var response = await ExchangeAsync(new { type = WireMessageTypes.CheckBackup, epoch, appliedIndex = stableIndex },
                     cancellationToken).ConfigureAwait(false);
+                var payload = response.Payload;
+                if (payload.TryGetProperty("epoch", out var observedEpoch) && observedEpoch.TryGetInt64(out var actualEpoch) && actualEpoch == epoch &&
+                    payload.TryGetProperty("acceptedLeaderId", out var leader) && leader.TryGetInt32(out var actualLeader) && actualLeader == local.NodeId &&
+                    payload.TryGetProperty("localAppliedIndex", out var index) && index.TryGetInt64(out var appliedIndex) && appliedIndex >= 0)
+                    progress.Observe(TargetNodeId, new(epoch, local.NodeId), appliedIndex);
+                else progress.Forget(TargetNodeId, new(epoch, local.NodeId));
                 return response.Payload.GetProperty("status").GetString() == "OK";
             }
             catch (Exception ex) when (ex is IOException or SocketException or AuthenticationException or
                 OperationCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or InvalidDataException)
             {
+                progress.Forget(TargetNodeId, new(epoch, local.NodeId));
                 return false;
             }
         }
@@ -196,7 +254,7 @@ internal static class HostTlsRuntime
         public async Task<ClientEnvelope> ExchangeAsync(object payload, CancellationToken cancellationToken)
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            deadline.CancelAfter(TimeSpan.FromSeconds(1));
+            deadline.CancelAfter(TimeSpan.FromSeconds(5));
             await using var tls = await TlsClientConnector.ConnectAsync(endpoint.Host, endpoint.PeerPort, pin,
                 deadline.Token, certificate).ConfigureAwait(false);
             var request = new ClientEnvelope(1, local.DatasetId, Guid.NewGuid(), Guid.NewGuid(), local.NodeId,
@@ -209,7 +267,10 @@ internal static class HostTlsRuntime
             return response;
         }
 
-        public async Task<AppliedReceipt?> SendAppendApplyAsync(PersistedEvent persistedEvent, TimeSpan timeout,
+        public async Task<AppliedReceipt?> SendAppendApplyAsync(PersistedEvent entry, TimeSpan timeout, CancellationToken token) =>
+            (await SendAppendApplyDetailedAsync(entry, timeout, token).ConfigureAwait(false)).Receipt;
+
+        public async Task<PeerAppendResponse> SendAppendApplyDetailedAsync(PersistedEvent persistedEvent, TimeSpan timeout,
             CancellationToken cancellationToken)
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -217,7 +278,7 @@ internal static class HostTlsRuntime
             await using var tls = await TlsClientConnector.ConnectAsync(endpoint.Host, endpoint.PeerPort, pin,
                 deadline.Token, certificate).ConfigureAwait(false);
             var channel = new NetworkPeerChannel(TargetNodeId, local.NodeId, local.DatasetId, tls.Channel);
-            return await channel.SendAppendApplyAsync(persistedEvent, timeout, deadline.Token).ConfigureAwait(false);
+            return await channel.SendAppendApplyDetailedAsync(persistedEvent, timeout, deadline.Token).ConfigureAwait(false);
         }
     }
 }

@@ -119,9 +119,10 @@ public sealed class PeerRequestDispatcher
                 payload.TryGetProperty("epoch", out var epoch) && epoch.ValueKind == JsonValueKind.Number &&
                 epoch.TryGetInt64(out var expectedEpoch) &&
                 payload.TryGetProperty("appliedIndex", out var index) && index.ValueKind == JsonValueKind.Number &&
-                index.TryGetInt64(out var expectedIndex) && snapshot.LastAppliedIndex == expectedIndex &&
+                index.TryGetInt64(out var expectedIndex) && expectedIndex >= 0 &&
                 snapshot.AcceptedAuthority == new AcceptedAuthority(expectedEpoch, peerIdentity.NodeId))
-                return "{\"status\":\"OK\"}";
+                return JsonSerializer.Serialize(new { status = snapshot.LastAppliedIndex == expectedIndex ? "OK" : "CLUSTER_NOT_READY",
+                    epoch = expectedEpoch, acceptedLeaderId = peerIdentity.NodeId, localAppliedIndex = snapshot.LastAppliedIndex });
             return "{\"status\":\"CLUSTER_NOT_READY\"}";
         }
 

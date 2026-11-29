@@ -3,10 +3,25 @@ using Microsoft.Data.SqlClient;
 using De6.Contracts;
 using De6.Cluster.Replication;
 
-var server = Environment.GetEnvironmentVariable("DE6_TEST_SQL_SERVER") ?? @"lpc:.\SQLEXPRESS";
-if (args is ["--standalone"])
+if (args is ["--json-files"])
 {
-    await StandaloneBootCase.Run(server);
+    await JsonFileCases.Run();
+    return 0;
+}
+var server = Environment.GetEnvironmentVariable("DE6_TEST_SQL_SERVER") ?? @"lpc:.\SQLEXPRESS";
+if (args is ["--business-failures"])
+{
+    await BusinessFailureSqlCases.Run(server);
+    return 0;
+}
+if (args is ["--standalone"] or ["--remote-bootstrap"])
+{
+    await StandaloneBootCase.Run(server, args[0] == "--remote-bootstrap");
+    return 0;
+}
+if (args is ["--paging"])
+{
+    await PagingSqlCases.Run(server);
     return 0;
 }
 var run = Guid.NewGuid().ToString("N");
@@ -101,14 +116,17 @@ try
     await AdvancedCases.Run(server,applied.Event);
     await ReviewRegressionCases.Run(server,applied.Event);
     await MaintenanceCases.Run(server);
+    await PagingSqlCases.Run(server);
     await RecoveryManifestCases.Run(server);
     await CoordinatorSqlCase.Run(server);
+    await BusinessFailureSqlCases.Run(server);
     await StandaloneBootCase.Run(server);
+    await StandaloneBootCase.Run(server, remoteBootstrap: true);
     return 0;
 }
 catch (Exception exception)
 {
-    Console.Error.WriteLine($"FAIL SQL integration: {exception.GetType().Name}: {exception.Message}");
+    Console.Error.WriteLine($"FAIL SQL integration: {exception}");
     return 1;
 }
 finally

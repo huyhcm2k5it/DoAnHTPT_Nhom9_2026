@@ -4,7 +4,14 @@ namespace De6.Cluster.Replication;
 
 public sealed record ReplicationOutcome(AppliedReceipt? MatchingReceipt)
 {
-    public bool IsUncertain => MatchingReceipt is null;
+    public IReadOnlyList<PeerAppendResponse> PeerResponses { get; init; } = [];
+    public bool HasFatalRejection => PeerResponses.Any(response =>
+        IsCode(response.Status, "CONFLICT") || IsCode(response.Status, "PREFIXCONFLICT") ||
+        IsCode(response.Error, "PREFIXCONFLICT") || IsCode(response.Error, "INVARIANTVIOLATION"));
+    public bool IsUncertain => MatchingReceipt is null || HasFatalRejection;
+
+    private static bool IsCode(string? actual, string expected) =>
+        string.Equals(actual?.Replace("_", "", StringComparison.Ordinal), expected, StringComparison.OrdinalIgnoreCase);
 }
 
 public interface IReplicaSender

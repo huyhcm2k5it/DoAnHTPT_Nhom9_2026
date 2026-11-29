@@ -1319,6 +1319,9 @@ internal static partial class Program
         });
 
         Console.WriteLine($"\n========================================");
+        await RunIntegrationReviewTests();
+        await RunReservationWireTests();
+        await RunDesignConsistencyTests();
         Console.WriteLine($"Summary: {_count - _failures}/{_count} tests PASSED.");
         Console.WriteLine($"========================================");
 

@@ -4,8 +4,7 @@ using De6.Contracts;
 namespace De6.Client.Sdk;
 
 /// <summary>
-/// JSON shape of GET_SEATS / GET_MY_RESERVATIONS results as assumed by the client.
-/// The authoritative shape is owned by the Q6 server read path (Gia Quan); this codec is the single place to adjust.
+/// Direct GET_SEATS / GET_MY_RESERVATIONS snapshots from the authoritative Host read path.
 /// </summary>
 public static class ReadModelCodec
 {
@@ -27,6 +26,9 @@ public static class ReadModelCodec
                 OptionalString(item, "ownerId"),
                 item.GetProperty("versionIndex").GetInt64()));
         }
+        if (datasetId == Guid.Empty || epoch < 1 || applied < 0 || seats.Any(s =>
+            !Enum.IsDefined(s.Status) || s.VersionIndex < 0 || s.VersionIndex > applied))
+            throw new InvalidDataException("Invalid seat snapshot metadata.");
         if (seats.Count != 10 || seats.Select(s => s.SeatNo).Distinct().Count() != 10 || seats.Any(s => s.TripId != 1 || s.SeatNo is < 1 or > 10))
             throw new InvalidDataException("A seat snapshot must contain exactly seats 1..10 of trip 1.");
         return new StableSnapshot(datasetId, epoch, applied, seats.OrderBy(s => s.SeatNo).ToArray());
@@ -36,10 +38,8 @@ public static class ReadModelCodec
     {
         using JsonDocument document = JsonDocument.Parse(result);
         JsonElement root = document.RootElement;
-        Guid datasetId = root.TryGetProperty("datasetId", out JsonElement datasetElement) && datasetElement.ValueKind == JsonValueKind.String
-            ? Guid.Parse(datasetElement.GetString()!) : Guid.Empty;
-        long epoch = root.TryGetProperty("epoch", out JsonElement epochElement) && epochElement.ValueKind == JsonValueKind.Number
-            ? epochElement.GetInt64() : 0;
+        Guid datasetId = Guid.Parse(root.GetProperty("datasetId").GetString()!);
+        long epoch = root.GetProperty("epoch").GetInt64();
         long applied = root.GetProperty("appliedIndex").GetInt64();
         List<ReservationData> list = [];
         foreach (JsonElement item in root.GetProperty("reservations").EnumerateArray())
@@ -53,6 +53,11 @@ public static class ReadModelCodec
                 item.GetProperty("createdUtc").GetDateTime().ToUniversalTime(),
                 item.GetProperty("updatedIndex").GetInt64()));
         }
+        if (datasetId == Guid.Empty || epoch < 1 || applied < 0 || list.Any(r =>
+            r.ReservationId == Guid.Empty || r.TripId != 1 || r.SeatNo is < 1 or > 10 ||
+            !Enum.IsDefined(r.Status) || r.UpdatedIndex < 1 || r.UpdatedIndex > applied) ||
+            list.Select(r => r.ReservationId).Distinct().Count() != list.Count)
+            throw new InvalidDataException("Invalid reservation snapshot metadata.");
         return new ReservationsSnapshot(datasetId, epoch, applied, list);
     }
 

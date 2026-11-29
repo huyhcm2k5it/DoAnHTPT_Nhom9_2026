@@ -23,6 +23,7 @@ internal sealed class Checks
         await Run("A1 election candidate cannot open the serving gate", CandidateDoesNotActivate);
         await Run("A3 closed node rejects SQL grants", ClosedNodeRejectsAllServingLeases);
         await Run("A3 stable primary serializes writes and stable snapshots", PrimaryGateEnforcesIndexes);
+        await Run("A3 loss of backups blocks reads/writes and stale probes never reopen a fault", BackupAvailability);
         await Run("A3 maintenance closes admission and waits for active SQL lease", MaintenanceWaitsForLeases);
         await Run("A3 maintenance blocks on an unresolved local Apply", MaintenanceBlocksUnstableApply);
         await Run("A3 block is safe while inspection lease is held", BlockDuringInspection);
@@ -41,6 +42,27 @@ internal sealed class Checks
         await Run("A2 an unadmitted node never answers an election", IneligibleNodeIgnoresElection);
         await Run("A2 heartbeat suspicion uses monotonic time", HeartbeatUsesMonotonicTime);
         Console.WriteLine($"{_count - Failures}/{_count} assertions passed.");
+    }
+
+    private Task BackupAvailability()
+    {
+        var control = NewActivePrimary(0);
+        var authority = control.Snapshot.AcceptedAuthority!;
+        control.ReportBackupAvailability(authority, 0, false);
+        Equal(false, control.CanServe);
+        Equal(ServingRole.BackupUnavailable, control.Snapshot.Role);
+        Throws<InvalidOperationException>(() => control.EnterSnapshot(0));
+        Throws<InvalidOperationException>(() => control.EnterPrimary(authority, 1));
+        control.ReportBackupAvailability(new AcceptedAuthority(authority.Epoch + 1, authority.LeaderId), 0, true);
+        Equal(false, control.CanServe);
+        control.ReportBackupAvailability(authority, 1, true);
+        Equal(false, control.CanServe);
+        control.ReportBackupAvailability(authority, 0, true);
+        Equal(true, control.CanServe);
+        control.Block("STORAGE_FAULT");
+        control.ReportBackupAvailability(authority, 0, true);
+        Equal(false, control.CanServe);
+        return Task.CompletedTask;
     }
 
     private Task BootAlwaysStartsClosed()
@@ -114,6 +136,11 @@ internal sealed class Checks
         var backup = NewControl(2);
         backup.ApplyVerifiedActivation(Authorization(backupManifest));
         Equal(ServingRole.BackupReady, backup.Snapshot.Role);
+        backup.RecordElectionCandidate(2, new ElectionRound(2, Guid.NewGuid()), 1);
+        backup.ObserveAcceptedLeader(new AcceptedAuthority(2, 3));
+        Equal(2, backup.Snapshot.ElectionCandidateId);
+        backup.ObserveAcceptedLeader(new AcceptedAuthority(1, 3));
+        Equal<int?>(null, backup.Snapshot.ElectionCandidateId);
         Throws<InvalidOperationException>(() => backup.EnterRecoveryInspection());
         return Task.CompletedTask;
     }

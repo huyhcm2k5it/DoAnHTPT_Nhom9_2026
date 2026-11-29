@@ -13,7 +13,8 @@ public enum ClientNodeRole
     Maintenance,
     BlockedUncertain,
     Fenced,
-    StorageFault
+    StorageFault,
+    BackupUnavailable
 }
 
 public sealed record ClientNodeStatus(
@@ -25,7 +26,7 @@ public sealed record ClientNodeStatus(
     bool SqlHealthy,
     long LocalAppliedIndex,
     long StableIndex,
-    long FollowerLag);
+    long? FollowerLag);
 
 public sealed record ClientEnvelope(
     int ProtocolVersion,

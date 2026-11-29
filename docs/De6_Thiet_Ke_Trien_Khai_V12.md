@@ -135,6 +135,8 @@ Lỗi nghiệp vụ của lệnh đã xác thực cũng được ghi thành even
 
 Không hết hạn HELD tự động. Khi client chết, pending giúp truy lại kết quả; GET_MY_RESERVATIONS lấy các reservation của quầy để tiếp tục CONFIRM hoặc CANCEL. Không reset DB để giải phóng ghế trong lúc demo.
 
+Chốt field kết quả từ chối: RESERVATION_NOT_FOUND, NOT_OWNER, RESERVATION_SEAT_MISMATCH, RESERVATION_CANCELLED và TICKET_NOT_CANCELLABLE đều có reservationId/ticketId null. Domain, SQL validator và fixture dùng cùng quy tắc; không biến các lỗi nghiệp vụ này thành lỗi invariant của hệ thống.
+
 BusinessResult v1 có đúng các field `code`, `tripId`, `seatNo`, `reservationId`, `ticketId` theo thứ tự này; field không dùng là null, không bỏ field. OK_HELD trả reservation mới; OK_SOLD và ALREADY_CONFIRMED trả cùng ticket tương ứng; OK_CANCELLED/ALREADY_CANCELLED trả reservation được yêu cầu. Các từ chối khác không tiết lộ dữ liệu của chủ khác. Epoch/LogIndex/CorrelationId nằm ở envelope, không làm thay đổi phần BusinessResult khi retry. CONFIRM/CANCEL luôn gửi TripId,SeatNo và ReservationId, cả ba phải khớp với reservation.
 
 ## 8 Định danh và hash dùng chung
@@ -270,6 +272,8 @@ Mỗi frame gồm UInt32 big-endian N rồi N byte JSON UTF-8; 1 <= N <= 1 MiB. 
 | APPEND_APPLY/ACK_APPLIED | Quyền peer hiện hành, event nguyên byte; ACK đúng event/hash sau SQL commit |
 | REPLAY_ENTRY | RecoveryContext đã được admin cài trên node đóng gate; event lịch sử theo thứ tự, không sửa epoch cũ |
 | ELECTION/ANSWER/COORDINATOR | SenderId, round, dataset và trạng thái đủ điều kiện; không cấp quyền ghi |
+
+Trong GET_CLUSTER_STATUS, followerLag là độ trễ lớn nhất theo LogIndex của hai backup ở authority hiện hành, dựa trên phản hồi peer xác thực mới dưới 5 giây. Thiếu mốc của một backup, mốc quá hạn/khác authority hoặc chưa biết vị trí primary thì trả null, không giả định bằng 0. Đây là telemetry có thời điểm quan sát, không thay điều kiện Stable, đối soát hash/digest hoặc oracle nghiệm thu.
 
 Envelope chung có ProtocolVersion=1, DatasetId, MessageId, CorrelationId, SenderId và Payload; RequestId ở các message liên quan. Peer envelope có AuthorityEpoch và SenderId được đối chiếu NodeState cho ghi mới, hoặc RecoveryContext cho replay. Epoch/WriterId bên trong event là thông tin lịch sử của event, không được gán lại bằng authority của nguồn replay. AppliedReceipt có cả AuthorityEpoch và EventEpoch để không trộn hai nghĩa.
 

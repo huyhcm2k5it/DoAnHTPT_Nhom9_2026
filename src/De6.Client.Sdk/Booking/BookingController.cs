@@ -29,7 +29,9 @@ public sealed class BookingController : IAsyncDisposable
     private IReadOnlyList<ReservationData> _reservations = [];
     private DateTime? _boardReadUtc;
     private bool _stale;
+    private bool _pendingRestored;
     private LastResult? _last;
+    private string? _localError;
     private int _sent, _final, _unresolved, _rejected, _resolvedLater;
     private bool _disposed;
 
@@ -61,6 +63,7 @@ public sealed class BookingController : IAsyncDisposable
     public StableSnapshot? Board { get { lock (_state) return _board; } }
     public DateTime? BoardReadUtc { get { lock (_state) return _boardReadUtc; } }
     public bool BoardIsStale { get { lock (_state) return _stale; } }
+    public string? LocalError { get { lock (_state) return _localError; } }
     public LastResult? Last { get { lock (_state) return _last; } }
     public IReadOnlyList<ReservationData> MyReservations { get { lock (_state) return _reservations; } }
     public IReadOnlyList<PendingItem> Pending { get { lock (_state) return _pending.Values.OrderBy(p => p.SavedUtc).ToArray(); } }
@@ -100,7 +103,7 @@ public sealed class BookingController : IAsyncDisposable
     public SeatActions GetActions(int seatNo)
     {
         SeatCell? cell = BuildCells().FirstOrDefault(c => c.SeatNo == seatNo);
-        if (cell is null || cell.Status is null || BoardIsStale || cell.Pending is not null) return SeatActions.None;
+        if (!_pendingRestored || cell is null || cell.Status is null || BoardIsStale || cell.Pending is not null) return SeatActions.None;
         return new SeatActions(
             CanHold: cell.Status == SeatStatus.Available,
             CanConfirm: cell.HeldByMe && cell.ReservationId is not null,
@@ -114,25 +117,38 @@ public sealed class BookingController : IAsyncDisposable
         try
         {
             Log("INFO", $"Quầy C{_clientId} owner={_ownerId} dataset={_datasetId:N}");
-            IReadOnlyList<PendingCommand> restored = await _gateway.ReadPendingAsync(cancellationToken).ConfigureAwait(false);
-            lock (_state)
-            {
-                foreach (PendingCommand p in restored)
-                    _pending[p.Identity.RequestId] = new PendingItem(p.Identity.RequestId, p.Identity.Command.Action, p.Identity.Command.SeatNo,
-                        p.SavedUtc, PendingPhase.Unknown, "Khôi phục từ pending store sau khi khởi động lại");
-            }
-            Log(restored.Count == 0 ? "INFO" : "WARN", $"Khôi phục {restored.Count} lệnh pending chưa có kết quả.");
-            Raise();
+            await RestoreCoreAsync(cancellationToken).ConfigureAwait(false);
             await ResolveCoreAsync(cancellationToken).ConfigureAwait(false);
             await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
         }
         finally { _gate.Release(); Raise(); }
     }
 
+    private async Task RestoreCoreAsync(CancellationToken token)
+    {
+        if (_pendingRestored) return;
+        var restored = await _gateway.ReadPendingAsync(token).ConfigureAwait(false);
+        lock (_state)
+        {
+            foreach (var p in restored)
+                _pending[p.Identity.RequestId] = new PendingItem(p.Identity.RequestId, p.Identity.Command.Action,
+                    p.Identity.Command.SeatNo, p.SavedUtc, PendingPhase.Unknown, "Restored from durable pending store");
+            _pendingRestored = true;
+        }
+        Log("INFO", $"Restored {restored.Count} durable pending commands.");
+        Raise();
+    }
+
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { await RefreshCoreAsync(cancellationToken).ConfigureAwait(false); }
+        try
+        {
+            bool restoring = !_pendingRestored;
+            await RestoreCoreAsync(cancellationToken).ConfigureAwait(false);
+            if (restoring) await ResolveCoreAsync(cancellationToken).ConfigureAwait(false);
+            await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
         finally { _gate.Release(); Raise(); }
     }
 
@@ -142,6 +158,7 @@ public sealed class BookingController : IAsyncDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            await RestoreCoreAsync(cancellationToken).ConfigureAwait(false);
             await ResolveCoreAsync(cancellationToken).ConfigureAwait(false);
             await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -169,14 +186,28 @@ public sealed class BookingController : IAsyncDisposable
             byte[] canonical = ReadModelCodec.WriteCanonicalCommand(command);
 
             PendingItem item = new(requestId, action, seatNo, DateTime.UtcNow, PendingPhase.Sending, "Đang gửi, chờ FINAL");
-            lock (_state) { _pending[requestId] = item; _sent++; }
+            lock (_state) { _pending[requestId] = item; _sent++; _last = null; _localError = null; }
             Log("SEND", $"{action} ghế {seatNo} req={item.ShortId} hash={identity.CommandHash[..8]}");
             Raise();
 
             Stopwatch watch = Stopwatch.StartNew();
             using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(CommandTimeout);
-            CommandOutcome outcome = await _gateway.ExecuteAsync(identity, canonical, timeout.Token).ConfigureAwait(false);
+            CommandOutcome outcome;
+            try
+            {
+                outcome = await _gateway.ExecuteAsync(identity, canonical, timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                outcome = new CommandOutcome(requestId, CommandOutcomeKind.Unresolved, null,
+                    TransportStatus.Unknown, "Command cancelled while waiting; resolve the same RequestId.");
+            }
+            catch (Exception exception)
+            {
+                outcome = new CommandOutcome(requestId, CommandOutcomeKind.StorageError, null, null,
+                    $"Kh\u00f4ng ho\u00e0n t\u1ea5t l\u1ec7nh ({exception.GetType().Name}); gi\u1eef RequestId \u0111\u1ec3 ki\u1ec3m tra l\u1ea1i.");
+            }
             watch.Stop();
             lock (_state) _latenciesMs.Add(watch.Elapsed.TotalMilliseconds);
 
@@ -205,7 +236,7 @@ public sealed class BookingController : IAsyncDisposable
     private async Task ResolveCoreAsync(CancellationToken cancellationToken)
     {
         PendingItem[] items;
-        lock (_state) items = _pending.Values.Where(p => p.Phase == PendingPhase.Unknown).OrderBy(p => p.SavedUtc).ToArray();
+        lock (_state) items = _pending.Values.Where(p => p.Phase is PendingPhase.Unknown or PendingPhase.StorageError).OrderBy(p => p.SavedUtc).ToArray();
         foreach (PendingItem item in items)
         {
             Log("SEND", $"GET_RESULT req={item.ShortId} ({item.Action} ghế {item.SeatNo})");
@@ -225,11 +256,24 @@ public sealed class BookingController : IAsyncDisposable
                 lock (_state)
                 {
                     _pending.Remove(item.RequestId);
+                    _localError = null;
                     _final++;
                     if (resolvedLater) _resolvedLater++;
                     _last = new LastResult(item.RequestId, result.SeatNo, result.Code, ResultMessages.Describe(result.Code), ResultMessages.IsSuccess(result.Code), DateTime.UtcNow);
                 }
                 Log("FINAL", $"req={item.ShortId} {item.Action} ghế {result.SeatNo} -> {result.Code}{(resolvedLater ? " (xác định sau UNKNOWN)" : "")}");
+                break;
+            case CommandOutcomeKind.NotSubmitted:
+                lock (_state) { _pending.Remove(item.RequestId); _localError = outcome.Detail; if (!resolvedLater) _rejected++; }
+                Log("ERROR", $"req={item.ShortId}: {outcome.Detail}");
+                break;
+            case CommandOutcomeKind.StorageError:
+                lock (_state)
+                {
+                    _localError = outcome.Detail ?? "Local storage error; keep this RequestId for recovery.";
+                    _pending[item.RequestId] = item with { Phase = PendingPhase.StorageError, Detail = _localError };
+                }
+                Log("ERROR", $"req={item.ShortId}: {outcome.Detail}");
                 break;
             case CommandOutcomeKind.Rejected:
                 lock (_state) { _pending[item.RequestId] = item with { Phase = PendingPhase.Rejected, Detail = outcome.Detail ?? "Bị từ chối" }; if (!resolvedLater) _rejected++; }
@@ -246,11 +290,30 @@ public sealed class BookingController : IAsyncDisposable
 
     private async Task RefreshCoreAsync(CancellationToken cancellationToken)
     {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(CommandTimeout);
         try
         {
-            StableSnapshot seats = await _gateway.ReadSeatsAsync(cancellationToken).ConfigureAwait(false);
-            ReservationsSnapshot mine = await _gateway.ReadMyReservationsAsync(cancellationToken).ConfigureAwait(false);
-            if (seats.DatasetId != _datasetId) throw new InvalidDataException("Snapshot DatasetId không khớp phiên.");
+            StableSnapshot seats;
+            ReservationsSnapshot mine;
+            int attempt = 0;
+            while (true)
+            {
+                try
+                {
+                    seats = await _gateway.ReadSeatsAsync(deadline.Token).ConfigureAwait(false);
+                    mine = await _gateway.ReadMyReservationsAsync(deadline.Token).ConfigureAwait(false);
+                    if (seats.DatasetId != _datasetId || mine.DatasetId != _datasetId)
+                        throw new InvalidDataException("Snapshot DatasetId does not match the session.");
+                    if (seats.Epoch != mine.Epoch || seats.AppliedIndex != mine.AppliedIndex)
+                        throw new InvalidDataException("Snapshot pair changed during refresh.");
+                    break;
+                }
+                catch (Exception e) when (attempt++ < 2 && e is InvalidDataException or ClientReadNotReadyException)
+                {
+                    // A write between reservation pages invalidates the pair. Restart both reads.
+                }
+            }
             lock (_state)
             {
                 _board = seats;
@@ -259,7 +322,11 @@ public sealed class BookingController : IAsyncDisposable
                 _stale = false;
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            lock (_state) _stale = true;
+            throw;
+        }
         catch (Exception exception)
         {
             bool first;
@@ -289,7 +356,12 @@ public sealed class BookingController : IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _traceFile?.Dispose();
-        await _gateway.DisposeAsync().ConfigureAwait(false);
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            _traceFile?.Dispose();
+            await _gateway.DisposeAsync().ConfigureAwait(false);
+        }
+        finally { _gate.Release(); }
     }
 }

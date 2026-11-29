@@ -101,7 +101,7 @@ public static class BookingDecisionEngine
 
         if (currentReservation is null)
         {
-            var err = new BusinessResult(ResultCodes.ReservationNotFound, 1, command.SeatNo, command.ReservationId, null);
+            var err = new BusinessResult(ResultCodes.ReservationNotFound, 1, command.SeatNo, null, null);
             return new BookingDecision(DecisionKind.NoChange, null, null, null, err);
         }
 
@@ -117,13 +117,13 @@ public static class BookingDecisionEngine
 
         if (currentReservation.TripId != 1 || currentReservation.SeatNo != command.SeatNo)
         {
-            var err = new BusinessResult(ResultCodes.ReservationSeatMismatch, 1, command.SeatNo, command.ReservationId, null);
+            var err = new BusinessResult(ResultCodes.ReservationSeatMismatch, 1, command.SeatNo, null, null);
             return new BookingDecision(DecisionKind.NoChange, null, null, null, err);
         }
 
         if (currentReservation.Status == ReservationStatus.Cancelled)
         {
-            var err = new BusinessResult(ResultCodes.ReservationCancelled, 1, command.SeatNo, command.ReservationId, null);
+            var err = new BusinessResult(ResultCodes.ReservationCancelled, 1, command.SeatNo, null, null);
             return new BookingDecision(DecisionKind.NoChange, null, null, null, err);
         }
 
@@ -184,7 +184,7 @@ public static class BookingDecisionEngine
 
         if (currentReservation is null)
         {
-            var err = new BusinessResult(ResultCodes.ReservationNotFound, 1, command.SeatNo, command.ReservationId, null);
+            var err = new BusinessResult(ResultCodes.ReservationNotFound, 1, command.SeatNo, null, null);
             return new BookingDecision(DecisionKind.NoChange, null, null, null, err);
         }
 
@@ -199,7 +199,7 @@ public static class BookingDecisionEngine
 
         if (currentReservation.TripId != 1 || currentReservation.SeatNo != command.SeatNo)
         {
-            var err = new BusinessResult(ResultCodes.ReservationSeatMismatch, 1, command.SeatNo, command.ReservationId, null);
+            var err = new BusinessResult(ResultCodes.ReservationSeatMismatch, 1, command.SeatNo, null, null);
             return new BookingDecision(DecisionKind.NoChange, null, null, null, err);
         }
 
@@ -211,7 +211,7 @@ public static class BookingDecisionEngine
 
         if (currentReservation.Status == ReservationStatus.Confirmed)
         {
-            var err = new BusinessResult(ResultCodes.TicketNotCancellable, 1, command.SeatNo, command.ReservationId, null);
+            var err = new BusinessResult(ResultCodes.TicketNotCancellable, 1, command.SeatNo, null, null);
             return new BookingDecision(DecisionKind.NoChange, null, null, null, err);
         }
 

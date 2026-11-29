@@ -102,7 +102,9 @@ public sealed class ClientResultResolver
             throw new InvalidDataException("A FINAL response must contain a non-empty ResultPayload.");
         ReadOnlyMemory<byte> result = reply.ResultPayload.Value;
 
-        await _pendingStore.SaveResolvedAsync(requestId, result, CancellationToken.None).ConfigureAwait(false);
+        try { await _pendingStore.SaveResolvedAsync(requestId, result, CancellationToken.None).ConfigureAwait(false); }
+        catch (Exception e) when (ClientStorageException.IsStorage(e))
+        { throw new ClientStorageException(requestId, mayHaveBeenSent: true, e); }
         return new ClientResultResolution(TransportStatus.Final, result, response, retried, null);
     }
 

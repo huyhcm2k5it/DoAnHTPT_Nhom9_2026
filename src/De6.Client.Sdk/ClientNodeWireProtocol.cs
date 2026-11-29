@@ -48,7 +48,8 @@ public sealed class ClientNodeWireProtocol : IClientNodeWireProtocol
         bool sqlHealthy = payload.GetProperty("sqlHealthy").GetBoolean();
         long localAppliedIndex = payload.GetProperty("localAppliedIndex").GetInt64();
         long stableIndex = payload.GetProperty("stableIndex").GetInt64();
-        long followerLag = payload.GetProperty("followerLag").GetInt64();
+        var lag = payload.GetProperty("followerLag");
+        long? followerLag = lag.ValueKind == JsonValueKind.Null ? null : lag.GetInt64();
 
         return new ClientNodeStatus(nodeId, datasetId, role, epoch, acceptedLeaderId, sqlHealthy, localAppliedIndex, stableIndex, followerLag);
     }
