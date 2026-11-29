@@ -12,8 +12,10 @@ internal sealed class HostElectionWorker : IElectionTransport
     private readonly int[] _peers;
     private readonly Func<int, object, CancellationToken, Task> _send;
     private readonly HeartbeatFailureDetector _detector;
-    private readonly ConcurrentDictionary<int, ServingRole> _roles = new();
-    private readonly BullyElection _election;
+    private readonly ConcurrentDictionary<int, (long Epoch, ServingRole Role)> _roles = new();
+    private BullyElection _election;
+    private long _electionEpoch;
+    private readonly object _electionSync = new();
     private (ElectionSnapshot Snapshot, long Timestamp)? _phase;
 
     internal HostElectionWorker(ClusterControl control, NodeEndpoint[] membership,
@@ -24,16 +26,39 @@ internal sealed class HostElectionWorker : IElectionTransport
         var local = control.Snapshot;
         _peers = membership.Where(node => node.NodeId != local.NodeId).Select(node => node.NodeId).ToArray();
         _detector = new HeartbeatFailureDetector(local.NodeId, membership.Select(node => node.NodeId));
-        _election = new BullyElection(local.NodeId, local.DatasetId, local.AcceptedAuthority?.Epoch ?? 0, Eligible, this);
-        _election.StateChanged += snapshot =>
+        _election = CreateElection(local.AcceptedAuthority?.Epoch ?? 0);
+    }
+
+    private BullyElection CreateElection(long epoch)
+    {
+        _electionEpoch = epoch;
+        var local = _control.Snapshot;
+        var election = new BullyElection(local.NodeId, local.DatasetId, epoch, Eligible, this);
+        election.StateChanged += snapshot =>
         {
             if (snapshot is { CandidateId: { } candidate, Round: { } round } &&
-                _control.Snapshot.AcceptedAuthority is { } authority)
+                _control.Snapshot.AcceptedAuthority is { } authority && authority.Epoch == epoch &&
+                ReferenceEquals(_election, election) && _detector.GetSuspectedNodeIds().Contains(authority.LeaderId))
             {
                 _control.RecordElectionCandidate(candidate, round, authority.Epoch);
                 Console.WriteLine($"Bully candidate S{candidate} at epoch {authority.Epoch}; no serving grant.");
             }
         };
+        return election;
+    }
+
+    private BullyElection CurrentElection()
+    {
+        lock (_electionSync)
+        {
+            long epoch = _control.CurrentEpoch;
+            if (epoch != _electionEpoch)
+            {
+                _phase = null;
+                _election = CreateElection(epoch);
+            }
+            return _election;
+        }
     }
 
     internal async Task RunAsync(CancellationToken token)
@@ -45,17 +70,21 @@ internal sealed class HostElectionWorker : IElectionTransport
             {
                 var local = _control.Snapshot;
                 if (local.AcceptedAuthority is not { } authority ||
-                    local.Role is not (ServingRole.PrimaryReady or ServingRole.BackupReady))
+                    local.Role is not (ServingRole.PrimaryReady or ServingRole.BackupReady or ServingRole.BackupUnavailable))
                     continue;
                 await Task.WhenAll(_peers.Select(peer => TrySendHeartbeatAsync(peer, local, authority, token)))
                     .ConfigureAwait(false);
                 if (local.Role != ServingRole.BackupReady || !_detector.GetSuspectedNodeIds().Contains(authority.LeaderId))
                     continue;
 
-                var state = _election.Snapshot;
-                if (state.Phase == ElectionPhase.Idle)
+                var election = CurrentElection();
+                var state = election.Snapshot;
+                bool candidateLost = state.Phase == ElectionPhase.Follower &&
+                    state.CandidateId is { } candidate && !Eligible(candidate);
+                bool higherReturned = state.Phase == ElectionPhase.Candidate && _peers.Any(id => id > local.NodeId && Eligible(id));
+                if (state.Phase == ElectionPhase.Idle || candidateLost || higherReturned)
                 {
-                    try { await _election.StartElectionAsync(token).ConfigureAwait(false); }
+                    try { await election.StartElectionAsync(token).ConfigureAwait(false); }
                     catch (InvalidOperationException) when (!Eligible(local.NodeId) ||
                         _election.Snapshot.Phase != ElectionPhase.Idle) { }
                 }
@@ -66,7 +95,7 @@ internal sealed class HostElectionWorker : IElectionTransport
                         _phase = (state, clock.GetTimestamp());
                     else if (clock.GetElapsedTime(phase.Timestamp) >= (state.Phase == ElectionPhase.WaitingForAnswer
                         ? BullyElection.AnswerTimeout : BullyElection.CoordinatorTimeout))
-                        await _election.OnTimeoutAsync(round, state.Phase, token).ConfigureAwait(false);
+                        await election.OnTimeoutAsync(round, state.Phase, token).ConfigureAwait(false);
                 }
             }
         }
@@ -83,20 +112,31 @@ internal sealed class HostElectionWorker : IElectionTransport
             if (authority is null || payload.GetProperty("epoch").GetInt64() != authority.Epoch ||
                 payload.GetProperty("leaderId").GetInt32() != authority.LeaderId ||
                 !Enum.TryParse<ServingRole>(payload.GetProperty("role").GetString(), out var role) ||
-                (role == ServingRole.PrimaryReady && authority.LeaderId != peer.NodeId) ||
+                (role is ServingRole.PrimaryReady or ServingRole.BackupUnavailable && authority.LeaderId != peer.NodeId) ||
                 (role == ServingRole.BackupReady && authority.LeaderId == peer.NodeId) ||
-                role is not (ServingRole.PrimaryReady or ServingRole.BackupReady))
+                role is not (ServingRole.PrimaryReady or ServingRole.BackupReady or ServingRole.BackupUnavailable))
                 return "{\"status\":\"REJECTED\"}";
-            _roles[peer.NodeId] = role;
+            _roles[peer.NodeId] = (authority.Epoch, role);
             _detector.Observe(peer);
+            if (peer.NodeId == authority.LeaderId)
+            {
+                _control.ObserveAcceptedLeader(authority);
+                lock (_electionSync)
+                {
+                    if (_election.Snapshot.Phase != ElectionPhase.Idle)
+                        _election = CreateElection(authority.Epoch);
+                }
+            }
             return "{\"status\":\"OK\"}";
         }
 
         if (type != WireMessageTypes.ElectionNotice) return null;
+        if (!_detector.GetSuspectedNodeIds().Contains(_control.LeaderId))
+            return "{\"status\":\"REJECTED\"}";
         var notice = envelope.Payload.GetProperty("notice").Deserialize<ElectionNotice>()
             ?? throw new InvalidDataException("Missing election notice.");
         if (!Enum.IsDefined(notice.Kind)) return "{\"status\":\"REJECTED\"}";
-        await _election.ReceiveAsync(peer, notice, token).ConfigureAwait(false);
+        await CurrentElection().ReceiveAsync(peer, notice, token).ConfigureAwait(false);
         return "{\"status\":\"OK\"}";
     }
 
@@ -110,7 +150,8 @@ internal sealed class HostElectionWorker : IElectionTransport
         if (local.AcceptedAuthority is null || nodeId == local.AcceptedAuthority.LeaderId)
             return false;
         return nodeId == local.NodeId ? local.Role == ServingRole.BackupReady :
-            _roles.TryGetValue(nodeId, out var role) && role == ServingRole.BackupReady &&
+            _roles.TryGetValue(nodeId, out var state) && state.Epoch == local.AcceptedAuthority.Epoch &&
+            state.Role == ServingRole.BackupReady &&
             !_detector.GetSuspectedNodeIds().Contains(nodeId);
     }
 

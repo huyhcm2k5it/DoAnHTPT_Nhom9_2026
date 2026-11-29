@@ -9,7 +9,11 @@ public enum CommandOutcomeKind
     /// <summary>UNKNOWN, RETRY_LATER, CLUSTER_NOT_READY, NOT_FOUND or a lost connection. The pending record is kept.</summary>
     Unresolved,
     /// <summary>The cluster rejected the frame before accepting it as a command.</summary>
-    Rejected
+    Rejected,
+    /// <summary>Local storage cannot currently establish the durable command state.</summary>
+    StorageError,
+    /// <summary>Verified absent from local pending/results and never sent to the server.</summary>
+    NotSubmitted
 }
 
 public sealed record CommandOutcome(

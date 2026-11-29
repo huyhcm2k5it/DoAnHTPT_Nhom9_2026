@@ -110,7 +110,7 @@ internal sealed class BookingForm : Form
         var path = Environment.GetEnvironmentVariable("DE6_CLIENT_TLS_PINS");
         if (string.IsNullOrWhiteSpace(path))
             throw new InvalidOperationException("Thiếu đường dẫn DE6_CLIENT_TLS_PINS.");
-        var pins = JsonSerializer.Deserialize<Dictionary<int, string>>(await File.ReadAllBytesAsync(path, token));
+        var pins = JsonSerializer.Deserialize<Dictionary<int, string>>(await File.ReadAllTextAsync(path, token));
         if (pins is null || !_options.Servers.All(server => pins.ContainsKey(server.NodeId)))
             throw new InvalidDataException("Cần cấu hình pin chứng thư của cả ba server.");
         var factory = new TlsClientNodeConnectionFactory(endpoint => pins[endpoint.NodeId],
@@ -121,7 +121,9 @@ internal sealed class BookingForm : Form
         try
         {
             await router.RefreshPrimaryAsync(token);
-            store = new FileClientPendingStore(_options.DataDirectory, _options.DatasetId, _options.OwnerId);
+            // Store construction waits for initial disk I/O. Keep it off the UI context.
+            store = await Task.Run(() => new FileClientPendingStore(
+                _options.DataDirectory, _options.DatasetId, _options.OwnerId), token);
             _executor = new ClientCommandExecutor(store, router, _options.DatasetId, _options.OwnerId);
             _store = store;
             _router = router;

@@ -63,6 +63,28 @@ public sealed partial class SqlBookingStore
         },null,cancellation);
     }
 
+    public async Task<ReservationsPage> ReadReservationsPageAsync(string owner, long expectedIndex, int offset,
+        CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        BookingCanonical.ValidateOwner(owner);
+        if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
+        using var lease = gate.EnterSnapshot(expectedIndex);
+        return await Transaction(async (connection, transaction, node) =>
+        {
+            RequireSnapshot(node, expectedIndex);
+            using var command = SqlSupport.Command(connection, transaction,
+                "SELECT TripId,SeatNo,OwnerId,Status,CreatedUtc,UpdatedIndex,ReservationId FROM dbo.Reservations WHERE OwnerId=@owner ORDER BY ReservationId OFFSET @offset ROWS FETCH NEXT @count ROWS ONLY",
+                ("@owner", owner), ("@offset", offset), ("@count", PagingLimits.Reservations + 1));
+            await using var reader = await command.ExecuteReaderAsync();
+            var rows = new List<ReservationData>();
+            while (await reader.ReadAsync()) rows.Add(ReservationFrom(reader, reader.GetGuid(6)));
+            int? next = rows.Count > PagingLimits.Reservations ? checked(offset + PagingLimits.Reservations) : null;
+            return (new ReservationsPage(options.DatasetId, node.Epoch, node.Index,
+                rows.Take(PagingLimits.Reservations).ToArray(), next), (PersistedEvent?)null);
+        }, null, cancellation);
+    }
+
     /// <summary>Server-side lookup at the authoritative prefix for request identity and deduplication.</summary>
     public async Task<PersistedEvent?> FindStableRequestAsync(Guid requestId, long expectedIndex, CancellationToken cancellation=default)
     {

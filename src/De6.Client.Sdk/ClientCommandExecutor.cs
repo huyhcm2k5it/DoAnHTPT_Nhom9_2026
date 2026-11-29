@@ -43,7 +43,9 @@ public sealed class ClientCommandExecutor
         if (!roundTrip.AsSpan().SequenceEqual(canonicalCommand.Span))
             throw new InvalidDataException("Canonical command bytes must match the JSON payload bytes exactly.");
 
-        await _pendingStore.SaveBeforeSendAsync(identity, canonicalCommand, cancellationToken).ConfigureAwait(false);
+        try { await _pendingStore.SaveBeforeSendAsync(identity, canonicalCommand, cancellationToken).ConfigureAwait(false); }
+        catch (Exception e) when (ClientStorageException.IsStorage(e) || e is OperationCanceledException)
+        { throw new ClientStorageException(identity.RequestId, mayHaveBeenSent: false, e); }
         ClientEnvelope response;
         try
         {
@@ -51,7 +53,7 @@ public sealed class ClientCommandExecutor
         }
         catch (Exception exception) when (exception is ClientTransportUncertainException or StaleClientResponseException or ClientRouteException)
         {
-            ClientResultResolution resolution = await ResolvePendingAsync(identity.RequestId, CancellationToken.None).ConfigureAwait(false);
+            ClientResultResolution resolution = await ResolvePendingAsync(identity.RequestId, cancellationToken).ConfigureAwait(false);
             if (resolution.IsFinal && resolution.Response is not null)
                 return resolution.Response;
             throw;
@@ -63,7 +65,9 @@ public sealed class ClientCommandExecutor
             ReadOnlyMemory<byte>? selected = finalResultSelector(response) ?? reply.ResultPayload;
             if (selected is null || selected.Value.IsEmpty)
                 throw new InvalidDataException("FINAL response did not provide a durable result payload.");
-            await _pendingStore.SaveResolvedAsync(identity.RequestId, selected.Value, CancellationToken.None).ConfigureAwait(false);
+            try { await _pendingStore.SaveResolvedAsync(identity.RequestId, selected.Value, CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception e) when (ClientStorageException.IsStorage(e))
+            { throw new ClientStorageException(identity.RequestId, mayHaveBeenSent: true, e); }
             return response;
         }
 
@@ -122,4 +126,13 @@ public sealed class ClientCommandExecutor
         if (!StringComparer.OrdinalIgnoreCase.Equals(expectedHash, identity.CommandHash))
             throw new InvalidOperationException("CommandHash does not match command identity.");
     }
+}
+
+/// <summary>Local durable state failed; distinct from an uncertain network response.</summary>
+public sealed class ClientStorageException(Guid requestId, bool mayHaveBeenSent, Exception inner)
+    : Exception("Cannot verify the local durable command state.", inner)
+{
+    public Guid RequestId { get; } = requestId;
+    public bool MayHaveBeenSent { get; } = mayHaveBeenSent;
+    internal static bool IsStorage(Exception error) => error is IOException or UnauthorizedAccessException;
 }

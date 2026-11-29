@@ -5,6 +5,31 @@ using System.Text;
 namespace De6.Booking.Persistence;
 public sealed partial class SqlBookingStore
 {
+    public async Task<IReadOnlyList<PersistedEvent>> ExportRecoveryBatchAsync(long expectedIndex,
+        long afterIndex, int count = 64, CancellationToken cancellationToken = default)
+    {
+        if (afterIndex < 0 || afterIndex > expectedIndex || count is < 1 or > 64)
+            throw new ArgumentOutOfRangeException(nameof(afterIndex));
+        using var lease = gate.EnterMaintenance(expectedIndex);
+        return await Transaction(async (c, t, node) =>
+        {
+            Require(node.Index == expectedIndex, StoreRejection.IndexMismatch, node.Index);
+            var history = await History(c, t, node);
+            var entries = new List<PersistedEvent>();
+            int bytes = 0;
+            foreach (var entry in history.Entries.Where(e => e.LogIndex > afterIndex).Take(count))
+            {
+                int size = WireCodec.EncodePersistedEvent(entry).Length + 1;
+                if (bytes + size > 768 * 1024) break;
+                entries.Add(entry);
+                bytes += size;
+            }
+            if (entries.Count == 0 && afterIndex < expectedIndex)
+                throw new InvalidDataException("A recovery event exceeds the batch wire limit.");
+            return ((IReadOnlyList<PersistedEvent>)entries, (PersistedEvent?)null);
+        }, null, cancellationToken);
+    }
+
     public async Task<VerifiedRecoveryHistory> GetVerifiedRecoveryHistoryAsync(long expectedIndex,
         CancellationToken cancellationToken=default)
     {

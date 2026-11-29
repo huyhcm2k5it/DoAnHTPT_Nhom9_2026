@@ -6,10 +6,10 @@ using De6.Server.Host;
 
 if (args.Length is < 2 or > 4 || args[0] != "--config" ||
     (args.Length == 3 && args[2] is not ("--check" or "--check-sql")) ||
-    (args.Length == 4 && (args[2] is not ("--prepare-local-bootstrap" or "--activate-local-bootstrap") ||
-        !Guid.TryParse(args[3], out _))))
+    (args.Length == 4 && (args[2] is not ("--prepare-local-bootstrap" or "--activate-local-bootstrap" or "--recover") ||
+        args[2] != "--recover" && !Guid.TryParse(args[3], out _))))
 {
-    Console.Error.WriteLine("Usage: De6.Server.Host --config <path> [--check|--check-sql|--prepare-local-bootstrap <run-id>|--activate-local-bootstrap <run-id>]");
+    Console.Error.WriteLine("Usage: De6.Server.Host --config <path> [--check|--check-sql|--prepare-local-bootstrap <run-id>|--activate-local-bootstrap <run-id>|--recover <request.json>]");
     return 2;
 }
 ServerOptions options;
@@ -18,6 +18,11 @@ catch (Exception exception) when (exception is InvalidDataException or IOExcepti
 {
     Console.Error.WriteLine($"Configuration error: {exception.Message}");
     return 2;
+}
+if (args.Length == 4 && args[2] == "--recover")
+{
+    try { await RecoveryOperator.RunAsync(options, args[3], CancellationToken.None); return 0; }
+    catch (Exception exception) { Console.Error.WriteLine($"Recovery stopped; inspect each participant and resume the same RunId: {exception.Message}"); return 1; }
 }
 var control = new ClusterControl(options.NodeId, options.DatasetId);
 var state = control.Snapshot;

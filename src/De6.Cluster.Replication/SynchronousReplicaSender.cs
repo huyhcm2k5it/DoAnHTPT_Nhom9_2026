@@ -1,4 +1,5 @@
 using De6.Contracts;
+using System.Collections.Concurrent;
 
 namespace De6.Cluster.Replication;
 
@@ -16,11 +17,13 @@ public sealed class SynchronousReplicaSender : IReplicaSender
 {
     private readonly IReadOnlyList<IPeerChannel> _peerChannels;
     private readonly int _localNodeId;
+    private readonly Action<PeerAppendResponse>? _report;
 
-    public SynchronousReplicaSender(IReadOnlyList<IPeerChannel> peerChannels, int localNodeId = 1)
+    public SynchronousReplicaSender(IReadOnlyList<IPeerChannel> peerChannels, int localNodeId = 1, Action<PeerAppendResponse>? report = null)
     {
         _peerChannels = peerChannels ?? throw new ArgumentNullException(nameof(peerChannels));
         _localNodeId = localNodeId;
+        _report = report;
     }
 
     public async Task<ReplicationOutcome> EnsureOneBackupAsync(PersistedEvent persistedEvent, TimeSpan deadline, CancellationToken shutdown)
@@ -35,12 +38,16 @@ public sealed class SynchronousReplicaSender : IReplicaSender
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
         cts.CancelAfter(deadline);
 
-        // Fan out to all backup peer channels concurrently
+        var rejections = new ConcurrentBag<PeerAppendResponse>();
+        // Every call has a bounded lifetime, including adapters that ignore cancellation.
         var tasks = _peerChannels.Select(async channel =>
         {
             try
             {
-                var receipt = await channel.SendAppendApplyAsync(persistedEvent, deadline, cts.Token).ConfigureAwait(false);
+                var response = await channel.SendAppendApplyDetailedAsync(persistedEvent, deadline, cts.Token)
+                    .WaitAsync(cts.Token).ConfigureAwait(false);
+                var receipt = response.Receipt;
+                if (receipt is null) rejections.Add(response);
                 if (IsValidReceipt(receipt, persistedEvent, _localNodeId, channel.TargetNodeId))
                 {
                     return receipt;
@@ -48,25 +55,20 @@ public sealed class SynchronousReplicaSender : IReplicaSender
             }
             catch (Exception)
             {
-                // Network, peer timeout or serialization fault
+                rejections.Add(new(channel.TargetNodeId, cts.IsCancellationRequested ? "TIMEOUT" : "UNAVAILABLE", null));
             }
             return null;
         }).ToList();
 
-        while (tasks.Count > 0)
+        // Do not cancel a healthy slower backup when the first receipt arrives. Each attempt
+        // is still bounded by the shared deadline, and late receipts cannot affect another call.
+        var receipts = await Task.WhenAll(tasks).ConfigureAwait(false);
+        foreach (var response in rejections)
         {
-            var completedTask = await Task.WhenAny(tasks).ConfigureAwait(false);
-            tasks.Remove(completedTask);
-
-            var receipt = await completedTask.ConfigureAwait(false);
-            if (receipt is not null)
-            {
-                // Reached quorum (Primary + 1 backup durable)
-                return new ReplicationOutcome(receipt);
-            }
+            try { _report?.Invoke(response); } catch { /* Diagnostics cannot change quorum. */ }
         }
-
-        return new ReplicationOutcome(null);
+        return new ReplicationOutcome(receipts.FirstOrDefault(receipt => receipt is not null))
+            { PeerResponses = rejections.ToArray() };
     }
 
     private static bool IsValidReceipt(AppliedReceipt? receipt, PersistedEvent persistedEvent, int localNodeId, int expectedTargetNodeId)

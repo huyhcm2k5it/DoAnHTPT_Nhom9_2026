@@ -2,7 +2,7 @@ using De6.Contracts;
 
 namespace De6.Client.Sdk;
 
-public enum PendingPhase { Sending, Unknown, Rejected }
+public enum PendingPhase { Sending, Unknown, Rejected, StorageError }
 
 /// <summary>A command whose FINAL result is not yet known. Kept apart from confirmed seat state.</summary>
 public sealed record PendingItem(Guid RequestId, BookingAction Action, int SeatNo, DateTime SavedUtc, PendingPhase Phase, string Detail)

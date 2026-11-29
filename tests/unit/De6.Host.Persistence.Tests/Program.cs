@@ -93,8 +93,7 @@ internal sealed class HostCases(string root)
     internal async Task<HostResult> Host(JsonObject config,string? mode=null)
     {
         using var file=new ConfigFile(config);
-        var configuration=new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
-        var host=Path.Combine(root,"src/De6.Server.Host/bin",configuration,"net10.0/De6.Server.Host.dll");
+        var host=typeof(De6.Server.Host.HostPersistence).Assembly.Location;
         var dotnet=Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(),"../../..","dotnet.exe"));
         var start=new ProcessStartInfo(dotnet) { RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true,WorkingDirectory=root };
         foreach(var argument in new[]{host,"--config",file.Path}) start.ArgumentList.Add(argument);

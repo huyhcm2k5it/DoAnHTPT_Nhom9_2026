@@ -15,6 +15,7 @@ public sealed class NetworkPeerChannel : IPeerChannel, IAsyncDisposable
     private readonly int _localNodeId;
     private readonly Guid _datasetId;
     private readonly IFrameChannel _channel;
+    private readonly SemaphoreSlim _rpcGate = new(1, 1);
 
     public NetworkPeerChannel(int targetNodeId, int localNodeId, Guid datasetId, IFrameChannel channel)
     {
@@ -33,7 +34,10 @@ public sealed class NetworkPeerChannel : IPeerChannel, IAsyncDisposable
 
     public int TargetNodeId => _targetNodeId;
 
-    public async Task<AppliedReceipt?> SendAppendApplyAsync(
+    public async Task<AppliedReceipt?> SendAppendApplyAsync(PersistedEvent entry, TimeSpan timeout, CancellationToken token) =>
+        (await SendAppendApplyDetailedAsync(entry, timeout, token).ConfigureAwait(false)).Receipt;
+
+    public async Task<PeerAppendResponse> SendAppendApplyDetailedAsync(
         PersistedEvent persistedEvent,
         TimeSpan timeout,
         CancellationToken cancellationToken)
@@ -43,8 +47,11 @@ public sealed class NetworkPeerChannel : IPeerChannel, IAsyncDisposable
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(timeout);
 
+        bool entered = false;
         try
         {
+            await _rpcGate.WaitAsync(cts.Token).ConfigureAwait(false);
+            entered = true;
             var correlationId = Guid.NewGuid();
             var payloadJson = WireCodec.CreateAppendApplyPayloadJson(persistedEvent.Epoch, persistedEvent);
             using var doc = JsonDocument.Parse(payloadJson);
@@ -69,29 +76,34 @@ public sealed class NetworkPeerChannel : IPeerChannel, IAsyncDisposable
                 replyEnv.CorrelationId != correlationId ||
                 replyEnv.SenderId != _targetNodeId)
             {
-                return null;
+                return new(_targetNodeId, "REJECTED", null, Error: "REPLY_IDENTITY_MISMATCH");
             }
 
             var root = replyEnv.Payload;
             string status = root.TryGetProperty("status", out var stProp) ? stProp.GetString() ?? "" : "";
             if (!string.Equals(status, "OK", StringComparison.OrdinalIgnoreCase))
             {
-                return null;
+                long? expectedIndex = root.TryGetProperty("expectedIndex", out var index) && index.ValueKind == JsonValueKind.Number
+                    ? index.GetInt64() : null;
+                string? error = root.TryGetProperty("error", out var code) && code.ValueKind == JsonValueKind.String
+                    ? code.GetString() : null;
+                return new(_targetNodeId, status, null, expectedIndex, error);
             }
 
             if (!root.TryGetProperty("receipt", out var receiptProp))
             {
-                return null;
+                return new(_targetNodeId, "REJECTED", null, Error: "MISSING_RECEIPT");
             }
 
             var receipt = WireCodec.DecodeAppliedReceipt(receiptProp);
-            return receipt;
+            return new(_targetNodeId, "OK", receipt);
         }
         catch (Exception)
         {
             // Network fault, timeout, or frame truncation returns null to indicate no durable ACK
-            return null;
+            return new(_targetNodeId, "UNAVAILABLE", null);
         }
+        finally { if (entered) _rpcGate.Release(); }
     }
 
     public ValueTask DisposeAsync() => _channel.DisposeAsync();

@@ -97,6 +97,7 @@ internal sealed class SeatTile : Control
     internal static string PendingLabel(PendingItem item) => item.Phase switch
     {
         PendingPhase.Sending => "ĐANG GỬI",
+        PendingPhase.StorageError => "L\u1ed6I L\u01afU TR\u1eee",
         PendingPhase.Rejected => "BỊ TỪ CHỐI",
         _ => "UNKNOWN"
     };

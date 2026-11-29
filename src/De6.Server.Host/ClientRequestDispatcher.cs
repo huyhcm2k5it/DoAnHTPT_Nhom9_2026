@@ -15,6 +15,8 @@ public sealed class ClientRequestDispatcher
     private readonly ICommandCoordinator _coordinator;
     private readonly ClientSessionManager _sessionManager;
     private readonly Func<bool> _sqlHealthy;
+    private readonly Action<string> _diagnostic;
+    private readonly Func<long?> _followerLag;
 
     public ClientRequestDispatcher(
         Guid datasetId,
@@ -22,7 +24,7 @@ public sealed class ClientRequestDispatcher
         ClusterControl control,
         ICommandCoordinator coordinator,
         ClientSessionManager sessionManager,
-        Func<bool>? sqlHealthy = null)
+        Func<bool>? sqlHealthy = null, Action<string>? diagnostic = null, Func<long?>? followerLag = null)
     {
         _datasetId = datasetId;
         _nodeId = nodeId;
@@ -30,6 +32,8 @@ public sealed class ClientRequestDispatcher
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         _sessionManager = sessionManager ?? throw new ArgumentNullException(nameof(sessionManager));
         _sqlHealthy = sqlHealthy ?? (() => false);
+        _diagnostic = diagnostic ?? Console.Error.WriteLine;
+        _followerLag = followerLag ?? (() => null);
     }
 
     public async Task HandleConnectionAsync(IFrameChannel channel, CancellationToken cancellationToken)
@@ -116,7 +120,9 @@ public sealed class ClientRequestDispatcher
             string role = snap.Role.ToString().ToUpperInvariant();
             long epoch = snap.AcceptedAuthority?.Epoch ?? _control.CurrentEpoch;
             int leaderId = snap.AcceptedAuthority?.LeaderId ?? _control.LeaderId;
-            return $"{{\"status\":\"OK\",\"nodeId\":{_nodeId},\"datasetId\":\"{_datasetId}\",\"role\":\"{role}\",\"epoch\":{epoch},\"acceptedLeaderId\":{leaderId},\"sqlHealthy\":{_sqlHealthy().ToString().ToLowerInvariant()},\"localAppliedIndex\":{snap.LastAppliedIndex},\"stableIndex\":{snap.StableIndex},\"followerLag\":0}}";
+            return JsonSerializer.Serialize(new { status = "OK", nodeId = _nodeId, datasetId = _datasetId, role,
+                epoch, acceptedLeaderId = leaderId, sqlHealthy = _sqlHealthy(), localAppliedIndex = snap.LastAppliedIndex,
+                stableIndex = snap.StableIndex, followerLag = _followerLag() });
         }
 
         // Check authentication for all business operations
@@ -169,7 +175,18 @@ public sealed class ClientRequestDispatcher
         {
             try
             {
-                var reservations = await _coordinator.GetMyReservationsAsync(currentSession.OwnerId, cancellationToken).ConfigureAwait(false);
+                ReservationsCursor? cursor = null;
+                if (payload.TryGetProperty("cursor", out var cursorElement) && cursorElement.ValueKind != JsonValueKind.Null)
+                {
+                    try
+                    {
+                        cursor = JsonSerializer.Deserialize<ReservationsCursor>(Convert.FromBase64String(cursorElement.GetString()!))
+                            ?? throw new InvalidDataException("Missing cursor.");
+                    }
+                    catch (Exception e) when (e is FormatException or JsonException or InvalidDataException or InvalidOperationException)
+                    { return "{\"status\":\"REJECTED\",\"error\":\"INVALID_CURSOR\"}"; }
+                }
+                var reservations = await _coordinator.GetMyReservationsPageAsync(currentSession.OwnerId, cursor, cancellationToken).ConfigureAwait(false);
                 using var stream = new MemoryStream();
                 using (var writer = new Utf8JsonWriter(stream))
                 {
@@ -192,8 +209,13 @@ public sealed class ClientRequestDispatcher
                         writer.WriteEndObject();
                     }
                     writer.WriteEndArray();
+                    if (reservations.NextOffset is { } offset)
+                        writer.WriteString("nextCursor", Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
+                            new ReservationsCursor(reservations.DatasetId, reservations.Epoch, reservations.AppliedIndex, currentSession.OwnerId, offset))));
+                    else writer.WriteNull("nextCursor");
                     writer.WriteEndObject();
                 }
+                if (stream.Length > PagingLimits.TargetPayloadBytes) throw new InvalidOperationException("Reservation page exceeds wire budget.");
                 return Encoding.UTF8.GetString(stream.ToArray());
             }
             catch (InvalidOperationException)
@@ -228,11 +250,26 @@ public sealed class ClientRequestDispatcher
             };
 
             if (!payload.TryGetProperty("tripId", out var tr) || tr.ValueKind != JsonValueKind.Number || !tr.TryGetInt32(out var tripId) ||
-                !payload.TryGetProperty("seatNo", out var st) || st.ValueKind != JsonValueKind.Number || !st.TryGetInt32(out var seatNo))
-                return "{\"status\":\"REJECTED\",\"error\":\"INVALID_COMMAND_FIELDS\"}";
+                !payload.TryGetProperty("seatNo", out var st) || st.ValueKind != JsonValueKind.Number || !st.TryGetInt32(out var seatNo) ||
+                tripId != 1 || seatNo is < 1 or > 10)
+                return RejectCommand(request, type, "INVALID_COMMAND_FIELDS");
+
             Guid? resId = null;
-            if (payload.TryGetProperty("reservationId", out var rProp) && rProp.ValueKind == JsonValueKind.String && rProp.TryGetGuid(out var rg))
-                resId = rg;
+            bool supplied = payload.TryGetProperty("reservationId", out var value) && value.ValueKind != JsonValueKind.Null;
+            if (action == BookingAction.Hold)
+            {
+                if (supplied) return RejectCommand(request, type, "INVALID_RESERVATION_ID");
+            }
+            else
+            {
+                // SDK canonical commands use N; typed Guid JSON uses D. Normalize only the
+                // parsed value, never the persisted command bytes or the command hash format.
+                if (!supplied || value.ValueKind != JsonValueKind.String ||
+                    !(Guid.TryParseExact(value.GetString(), "N", out var parsed) ||
+                      Guid.TryParseExact(value.GetString(), "D", out parsed)) || parsed == Guid.Empty)
+                    return RejectCommand(request, type, "INVALID_RESERVATION_ID");
+                resId = parsed;
+            }
 
             var cmdData = new CommandData(action, tripId, seatNo, resId);
             string hash = BookingCanonical.CommandHash(_datasetId, currentSession.OwnerId, cmdData);
@@ -244,6 +281,17 @@ public sealed class ClientRequestDispatcher
         }
 
         return "{\"status\":\"REJECTED\",\"error\":\"UNKNOWN_MESSAGE_TYPE\"}";
+    }
+
+    private string RejectCommand(ClientEnvelope request, string rpc, string error)
+    {
+        try
+        {
+            _diagnostic(JsonSerializer.Serialize(new { category = "request_rejected", nodeId = _nodeId,
+                rpc, requestId = request.RequestId, error }));
+        }
+        catch { /* A diagnostic sink must not turn a validation error into a dropped socket. */ }
+        return JsonSerializer.Serialize(new { status = "REJECTED", error });
     }
 
     private static string FormatCommandReply(CommandReply reply)

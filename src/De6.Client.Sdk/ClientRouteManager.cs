@@ -14,6 +14,9 @@ public sealed class ClientRouteManager : IAsyncDisposable
     private long _generation;
     private int _nextEndpointIndex;
     private bool _disposed;
+    private readonly CancellationTokenSource _shutdown = new();
+    private readonly HashSet<Task> _cleanup = [];
+    public static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(10);
 
     public ClientRouteManager(ClientOptions options, IClientNodeConnectionFactory connectionFactory)
     {
@@ -38,6 +41,9 @@ public sealed class ClientRouteManager : IAsyncDisposable
     public async Task<ClientNodeStatus> RefreshPrimaryAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token);
+        deadline.CancelAfter(OperationTimeout);
+        cancellationToken = deadline.Token;
         await _refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         List<IClientNodeConnection> candidates = [];
         IClientNodeConnection? selectedConnection = null;
@@ -52,7 +58,7 @@ public sealed class ClientRouteManager : IAsyncDisposable
                 _generation++;
             }
             if (previous is not null)
-                await SafeDisposeAsync(previous).ConfigureAwait(false);
+                ScheduleDispose(previous);
 
             NodeEndpoint[] endpoints = RotateEndpoints(_options.Servers, _nextEndpointIndex);
             List<(IClientNodeConnection Connection, ClientNodeStatus Status)> primaryCandidates = [];
@@ -60,13 +66,15 @@ public sealed class ClientRouteManager : IAsyncDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 IClientNodeConnection? connection = null;
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                attempt.CancelAfter(TimeSpan.FromSeconds(3));
                 try
                 {
-                    connection = await _connectionFactory.ConnectAsync(endpoint, cancellationToken).ConfigureAwait(false);
+                    connection = await ConnectWithinDeadlineAsync(endpoint, attempt.Token).ConfigureAwait(false);
                     candidates.Add(connection);
                     if (connection.NodeId != endpoint.NodeId)
                         continue;
-                    ClientNodeStatus status = await connection.GetClusterStatusAsync(_options.DatasetId, cancellationToken).ConfigureAwait(false);
+                    ClientNodeStatus status = await connection.GetClusterStatusAsync(_options.DatasetId, attempt.Token).WaitAsync(attempt.Token).ConfigureAwait(false);
                     if (status.NodeId != endpoint.NodeId || status.DatasetId != _options.DatasetId)
                         continue;
                     if (status.Epoch < 1 || !status.SqlHealthy || status.StableIndex < 0 ||
@@ -84,7 +92,7 @@ public sealed class ClientRouteManager : IAsyncDisposable
                     if (connection is not null)
                     {
                         candidates.Remove(connection);
-                        await SafeDisposeAsync(connection).ConfigureAwait(false);
+                        ScheduleDispose(connection);
                     }
                 }
             }
@@ -98,7 +106,7 @@ public sealed class ClientRouteManager : IAsyncDisposable
             selectedConnection = selected.Connection;
             candidates.Remove(selected.Connection);
             foreach (IClientNodeConnection candidate in candidates)
-                await SafeDisposeAsync(candidate).ConfigureAwait(false);
+                ScheduleDispose(candidate);
             candidates.Clear();
             lock (_stateGate)
             {
@@ -114,9 +122,9 @@ public sealed class ClientRouteManager : IAsyncDisposable
         catch
         {
             if (selectedConnection is not null)
-                await SafeDisposeAsync(selectedConnection).ConfigureAwait(false);
+                ScheduleDispose(selectedConnection);
             foreach (IClientNodeConnection candidate in candidates)
-                await SafeDisposeAsync(candidate).ConfigureAwait(false);
+                ScheduleDispose(candidate);
             throw;
         }
         finally
@@ -129,6 +137,9 @@ public sealed class ClientRouteManager : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
         ThrowIfDisposed();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token);
+        deadline.CancelAfter(OperationTimeout);
+        cancellationToken = deadline.Token;
         if (request.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
             throw new ArgumentException("Request payload must be a JSON value.", nameof(request));
 
@@ -154,7 +165,7 @@ public sealed class ClientRouteManager : IAsyncDisposable
         IClientNodeConnection checkedConnection = connection;
         try
         {
-            ClientNodeStatus currentStatus = await checkedConnection.GetClusterStatusAsync(_options.DatasetId, cancellationToken).ConfigureAwait(false);
+            ClientNodeStatus currentStatus = await checkedConnection.GetClusterStatusAsync(_options.DatasetId, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
             bool authorityChanged;
             lock (_stateGate)
             {
@@ -223,7 +234,7 @@ public sealed class ClientRouteManager : IAsyncDisposable
 
         try
         {
-            ClientEnvelope response = await connection.SendAsync(outbound, cancellationToken).ConfigureAwait(false);
+            ClientEnvelope response = await connection.SendAsync(outbound, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
             if (response.ProtocolVersion != 1 || response.DatasetId != _options.DatasetId ||
                 response.SenderId != connection.NodeId || response.MessageId == Guid.Empty || response.CorrelationId != correlationId)
                 throw new InvalidDataException("Response envelope does not match the active request.");
@@ -241,12 +252,12 @@ public sealed class ClientRouteManager : IAsyncDisposable
         }
         catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested)
         {
-            await InvalidateAndReconnectAsync(connection, CancellationToken.None).ConfigureAwait(false);
+            Invalidate(connection);
             throw new ClientTransportUncertainException(request.RequestId, correlationId, exception);
         }
         catch (Exception exception)
         {
-            await InvalidateAndReconnectAsync(connection, CancellationToken.None).ConfigureAwait(false);
+            Invalidate(connection);
             throw new ClientTransportUncertainException(request.RequestId, correlationId, exception);
         }
     }
@@ -262,7 +273,7 @@ public sealed class ClientRouteManager : IAsyncDisposable
             _generation++;
         }
         if (connection is not null)
-            await SafeDisposeAsync(connection).ConfigureAwait(false);
+            ScheduleDispose(connection);
         await RefreshPrimaryAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -281,7 +292,7 @@ public sealed class ClientRouteManager : IAsyncDisposable
         }
         if (wasActive)
         {
-            await SafeDisposeAsync(failedConnection).ConfigureAwait(false);
+            ScheduleDispose(failedConnection);
             try
             {
                 await RefreshPrimaryAsync(cancellationToken).ConfigureAwait(false);
@@ -306,15 +317,44 @@ public sealed class ClientRouteManager : IAsyncDisposable
             .ToArray();
     }
 
-    private static async ValueTask SafeDisposeAsync(IClientNodeConnection connection)
+    private void Invalidate(IClientNodeConnection failed)
     {
-        try
+        lock (_stateGate)
         {
-            await connection.DisposeAsync().ConfigureAwait(false);
+            if (!ReferenceEquals(_activeConnection, failed)) return;
+            _activeConnection = null;
+            _activeStatus = null;
+            _generation++;
         }
+        ScheduleDispose(failed);
+    }
+
+    private async Task<IClientNodeConnection> ConnectWithinDeadlineAsync(NodeEndpoint endpoint, CancellationToken token)
+    {
+        var task = _connectionFactory.ConnectAsync(endpoint, token);
+        try { return await task.WaitAsync(token).ConfigureAwait(false); }
         catch
         {
+            // An adapter may complete after cancellation; never leak that connection or publish its status.
+            _ = task.ContinueWith(t =>
+            {
+                if (t.Status == TaskStatus.RanToCompletion) ScheduleDispose(t.Result);
+                else _ = t.Exception;
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
         }
+    }
+
+    private void ScheduleDispose(IClientNodeConnection connection)
+    {
+        var task = Task.Run(async () =>
+        {
+            try { await connection.DisposeAsync().ConfigureAwait(false); }
+            catch { /* Cleanup must not hold up an UNKNOWN response. */ }
+        });
+        lock (_stateGate) _cleanup.Add(task);
+        _ = task.ContinueWith(t => { lock (_stateGate) _cleanup.Remove(t); }, CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     private void ThrowIfDisposed()
@@ -327,6 +367,7 @@ public sealed class ClientRouteManager : IAsyncDisposable
         if (_disposed)
             return;
         _disposed = true;
+        _shutdown.Cancel();
         await _refreshGate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -339,12 +380,16 @@ public sealed class ClientRouteManager : IAsyncDisposable
                 _generation++;
             }
             if (connection is not null)
-                await SafeDisposeAsync(connection).ConfigureAwait(false);
+                ScheduleDispose(connection);
         }
         finally
         {
             _refreshGate.Release();
-            _refreshGate.Dispose();
+            // Waiters can still be unwinding from shutdown; do not dispose the semaphore here.
         }
+        Task[] cleanup;
+        lock (_stateGate) cleanup = _cleanup.ToArray();
+        try { await Task.WhenAll(cleanup).WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); }
+        catch (TimeoutException) { }
     }
 }

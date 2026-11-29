@@ -6,11 +6,12 @@ internal sealed class LoginForm : Form
     private readonly TextBox _user = new();
     private readonly TextBox _password = new();
     private readonly Label _error = new();
-    private readonly Func<string, string, ClientSession> _authenticate;
+    private readonly Func<string, string, CancellationToken, Task<ClientSession>> _authenticate;
+    private readonly CancellationTokenSource _stop = new();
 
     internal ClientSession? Session { get; private set; }
 
-    public LoginForm(int clientId, string expectedOwner, bool demo, Func<string, string, ClientSession> authenticate)
+    public LoginForm(int clientId, string expectedOwner, bool demo, Func<string, string, CancellationToken, Task<ClientSession>> authenticate)
     {
         _authenticate = authenticate;
         Text = $"Đăng nhập quầy C{clientId}";
@@ -34,7 +35,13 @@ internal sealed class LoginForm : Form
 
         Button login = new() { Text = "Đăng nhập", Location = new Point(24, 238), Width = 332 };
         Theme.StyleButton(login, primary: true);
-        login.Click += (_, _) => TryLogin();
+        login.Click += async (_, _) =>
+        {
+            login.Enabled = false;
+            try { await TryLoginAsync(); }
+            finally { if (!IsDisposed) login.Enabled = true; }
+        };
+        FormClosed += (_, _) => _stop.Cancel();
         AcceptButton = login;
 
         Controls.AddRange([header, userLabel, _user, passLabel, _password, _error, login]);
@@ -42,16 +49,20 @@ internal sealed class LoginForm : Form
             Controls.Add(new Label { Text = "CHẾ ĐỘ DEMO (giả lập cụm): mật khẩu là \"demo\".", ForeColor = Theme.Warn, AutoSize = false, Location = new Point(24, 288), Size = new Size(332, 30) });
     }
 
-    private void TryLogin()
+    private async Task TryLoginAsync()
     {
         try
         {
-            Session = _authenticate(_user.Text, _password.Text);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            Session = await _authenticate(_user.Text, _password.Text, timeout.Token);
+            if (IsDisposed) return;
             DialogResult = DialogResult.OK;
             Close();
         }
-        catch (Exception exception) when (exception is UnauthorizedAccessException or ArgumentException)
+        catch (Exception exception)
         {
+            if (IsDisposed) return;
             _error.Text = exception.Message;
             _password.Clear();
             _password.Focus();

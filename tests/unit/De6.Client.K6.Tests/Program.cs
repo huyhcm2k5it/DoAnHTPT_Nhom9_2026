@@ -185,5 +185,60 @@ await Check("K6-13 canonical command bytes match the V12 fixture shape", async (
     return System.Text.Encoding.UTF8.GetString(hold) == "{\"action\":\"HOLD\",\"tripId\":1,\"seatNo\":1,\"reservationId\":null}";
 });
 
+await Check("K6-14 mismatched snapshot pair retries twice then disables commands", async () =>
+{
+    var gateway = new SnapshotGateway(dataset) { Mismatch = true };
+    await using var c = new BookingController(gateway, "A", dataset, 1);
+    await c.StartAsync();
+    return c.BoardIsStale && c.Board is null && gateway.Reads == 3 && c.GetActions(1) == SeatActions.None;
+});
+await Check("K6-15 failed refresh retains the old board as stale", async () =>
+{
+    var gateway = new SnapshotGateway(dataset);
+    await using var c = new BookingController(gateway, "A", dataset, 1);
+    await c.StartAsync();
+    gateway.Mismatch = true;
+    await c.RefreshAsync();
+    return c.Board is not null && c.BoardIsStale && c.GetActions(1) == SeatActions.None;
+});
+await Check("K6-16 cancelled send leaves UNKNOWN with the same RequestId", async () =>
+{
+    var gateway = new SnapshotGateway(dataset);
+    await using var c = new BookingController(gateway, "A", dataset, 1);
+    await c.StartAsync();
+    var outcome = await c.SubmitAsync(BookingAction.Hold, 1);
+    return outcome?.Kind == CommandOutcomeKind.Unresolved && c.Pending.Single().Phase == PendingPhase.Unknown &&
+        c.Pending.Single().RequestId == outcome.RequestId && c.GetActions(1) == SeatActions.None && c.Last is null;
+});
+await Check("K6-17 reservations must include dataset and epoch metadata", () =>
+{
+    try { ReadModelCodec.ParseReservations("{\"appliedIndex\":0,\"reservations\":[]}"u8.ToArray()); return Task.FromResult(false); }
+    catch (KeyNotFoundException) { return Task.FromResult(true); }
+});
+
+foreach (var test in PlanRegressionCases.All(dataset, nodes))
+    await Check(test.Name, test.Run);
+
 Console.WriteLine($"{passed}/{passed + failed} assertions passed (fake cluster; not T-matrix evidence).");
 return failed == 0 ? 0 : 1;
+
+internal sealed class SnapshotGateway(Guid dataset) : IBookingGateway
+{
+    internal bool Mismatch;
+    internal int Reads;
+    public ClientNodeStatus? ActiveStatus => null;
+    public Task<StableSnapshot> ReadSeatsAsync(CancellationToken token)
+    {
+        Reads++;
+        return Task.FromResult(new StableSnapshot(dataset, 1, 0, Enumerable.Range(1, 10)
+            .Select(n => new SeatView(1, n, SeatStatus.Available, null, null, 0)).ToArray()));
+    }
+    public Task<ReservationsSnapshot> ReadMyReservationsAsync(CancellationToken token) =>
+        Task.FromResult(new ReservationsSnapshot(dataset, Mismatch ? 2 : 1, 0, []));
+    public Task<CommandOutcome> ExecuteAsync(CommandIdentity identity, ReadOnlyMemory<byte> bytes, CancellationToken token) =>
+        throw new OperationCanceledException();
+    public Task<IReadOnlyList<PendingCommand>> ReadPendingAsync(CancellationToken token) =>
+        Task.FromResult<IReadOnlyList<PendingCommand>>([]);
+    public Task<CommandOutcome> ResolveAsync(Guid id, CancellationToken token) => throw new NotSupportedException();
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}

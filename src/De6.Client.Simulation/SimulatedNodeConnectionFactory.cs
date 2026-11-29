@@ -58,9 +58,9 @@ public sealed class SimulatedNodeConnectionFactory : IClientNodeConnectionFactor
                 body = r is null ? "{\"status\":\"NOT_FOUND\"}" : $"{{\"status\":\"FINAL\",\"result\":{System.Text.Encoding.UTF8.GetString(CanonicalProtocol.SerializeBusinessResult(r))}}}";
             }
             else if (type == "GET_SEATS")
-                body = $"{{\"status\":\"FINAL\",\"result\":{System.Text.Encoding.UTF8.GetString(ReadModelCodec.WriteSeats(_cluster.ReadSeats()))}}}";
+                body = SnapshotReply(ReadModelCodec.WriteSeats(_cluster.ReadSeats()));
             else if (type == "GET_MY_RESERVATIONS")
-                body = $"{{\"status\":\"FINAL\",\"result\":{System.Text.Encoding.UTF8.GetString(ReadModelCodec.WriteReservations(_cluster.ReadReservations(_owner)))}}}";
+                body = SnapshotReply(ReadModelCodec.WriteReservations(_cluster.ReadReservations(_owner)));
             else
             {
                 // OwnerId is taken from the session, never from the JSON payload (V12 section 7).
@@ -84,5 +84,8 @@ public sealed class SimulatedNodeConnectionFactory : IClientNodeConnectionFactor
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        private static string SnapshotReply(byte[] snapshot) =>
+            "{\"status\":\"FINAL\"," + System.Text.Encoding.UTF8.GetString(snapshot).Substring(1);
     }
 }

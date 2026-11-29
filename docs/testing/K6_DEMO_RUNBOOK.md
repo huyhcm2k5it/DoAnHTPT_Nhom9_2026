@@ -26,8 +26,8 @@ Logic nằm ở `src/De6.Client.Sdk/Booking/` (build và test được ngoài Wi
 ./scripts/test.ps1 -Configuration Release              # gồm bộ test K6 (De6.Client.K6.Tests)
 ```
 
-Đăng nhập demo: tài khoản `A`/`B`/`C` tương ứng C1/C2/C3, mật khẩu `demo`. Reset cụm giả lập: đóng cả ba quầy rồi xóa `data/demo`.
-Chạy không có `--demo` sẽ báo chưa nối được cụm thật.
+Demo login uses A/B/C and password `demo`. Demo pending is isolated in `data/demo-clients/cN`; use a new DatasetId when creating a new simulated history.
+Without `--demo`, the same LoginForm/MainForm connects through real TLS. Set `DE6_CLIENT_TLS_PINS` to the three server pins; see [recovery runbook](../operations/RECOVERY_V12.md).
 
 ## Kịch bản demo
 
@@ -53,7 +53,7 @@ Chạy không có `--demo` sẽ báo chưa nối được cụm thật.
 
 ## Giới hạn và phụ thuộc còn lại
 
-- Server.Host chưa lắng nghe; chưa có triển khai `IClientLoginProtocol` / `IClientNodeWireProtocol` và chưa có nơi cấu hình TLS pin. Chế độ thật cần các phần này (K2/K4 phối hợp Đức An, Gia Quân).
-- Hình dạng JSON của `GET_SEATS` / `GET_MY_RESERVATIONS` là **giả định** của client, tập trung ở `ReadModelCodec.cs`. Cần chốt với Gia Quân (Q6) trước G4.
+- Host now supplies TLS client/peer listeners, same-connection login, wire protocols and certificate pins. Physical LAN and UI acceptance still require group evidence.
+- Read payloads follow the direct Host snapshot shape. Seats and reservations must match DatasetId/Epoch/AppliedIndex; otherwise the client retries twice, then keeps the board stale and disables commands.
 - Lệnh bị cluster trả `REJECTED` vẫn nằm trong pending store (SDK chưa có thao tác xóa); UI hiển thị "BỊ TỪ CHỐI" và không tự thử lại.
-- Lớp WinForms chưa được biên dịch/chạy trong môi trường viết mã (không có targeting pack Windows); cần `./scripts/build.ps1` trên Windows.
+- WinForms builds on .NET 10 Windows; logic and real Host gateway tests pass. Interactive UI and physical LAN records remain separate.

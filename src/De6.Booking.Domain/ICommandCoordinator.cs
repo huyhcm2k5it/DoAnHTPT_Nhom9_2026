@@ -39,4 +39,18 @@ public interface ICommandCoordinator : IAsyncDisposable
     Task<StableSnapshot> GetSeatsAsync(CancellationToken cancellationToken = default);
     Task<CommandReply> GetResultAsync(Guid requestId, string ownerId, CancellationToken cancellationToken = default);
     Task<StableReservationsSnapshot> GetMyReservationsAsync(string authenticatedOwnerId, CancellationToken cancellationToken = default);
+    async Task<ReservationsPage> GetMyReservationsPageAsync(string owner, ReservationsCursor? cursor = null,
+        CancellationToken cancellationToken = default) => ReservationsPaging.Slice(
+            await GetMyReservationsAsync(owner, cancellationToken).ConfigureAwait(false), owner, cursor);
+}
+
+public interface IBackupAvailabilityGate
+{
+    void ReportBackupAvailability(AcceptedAuthority authority, long stableIndex, bool available);
+}
+
+public interface IReservationPageStore
+{
+    ValueTask<ReservationsPage> ReadReservationsPageAsync(string owner, long expectedIndex, int offset,
+        CancellationToken cancellationToken = default);
 }

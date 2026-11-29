@@ -12,6 +12,6 @@ Owner: Văn Khoa. Giao diện quầy K6, tông trắng và xanh da trời.
 ./scripts/start-demo-clients.ps1        # ba quầy trên cụm giả lập (FAKE)
 ```
 
-`--demo` dùng `De6.Client.Simulation` (không phải server). Chế độ thật chưa nối được: xem [K6_DEMO_RUNBOOK](../../docs/testing/K6_DEMO_RUNBOOK.md).
+`--demo` uses the simulated cluster. Real mode uses the same MainForm over TLS; set `DE6_CLIENT_TLS_PINS`. See [runbook](../../docs/operations/RECOVERY_V12.md).
 
 Đặc tả: [V12](../../docs/De6_Thiet_Ke_Trien_Khai_V12.md) mục 15–17; T02–T09, T17, T31, T34.

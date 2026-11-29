@@ -18,4 +18,13 @@ public interface IPeerChannel
     /// Returns null if peer fails, disconnects, rejects, or times out.
     /// </summary>
     Task<AppliedReceipt?> SendAppendApplyAsync(PersistedEvent persistedEvent, TimeSpan timeout, CancellationToken cancellationToken);
+
+    async Task<PeerAppendResponse> SendAppendApplyDetailedAsync(PersistedEvent entry, TimeSpan timeout, CancellationToken token)
+    {
+        var receipt = await SendAppendApplyAsync(entry, timeout, token).ConfigureAwait(false);
+        return new(TargetNodeId, receipt is null ? "UNAVAILABLE" : "OK", receipt);
+    }
 }
+
+public sealed record PeerAppendResponse(int NodeId, string Status, AppliedReceipt? Receipt,
+    long? ExpectedIndex = null, string? Error = null);

@@ -13,7 +13,10 @@ public sealed record HostPersistence(ClusterControl Control, SqlBookingStore Sto
     {
         var local = Control.Snapshot;
         return new CommandCoordinator(local.DatasetId, Control, new SqlCoordinatorStore(Store, Control),
-            new SynchronousReplicaSender(peerChannels, local.NodeId), backupPreflight: backupPreflight);
+            new SynchronousReplicaSender(peerChannels, local.NodeId, response => Console.WriteLine(
+                System.Text.Json.JsonSerializer.Serialize(new { category = "replication", nodeId = local.NodeId, peer = response.NodeId,
+                    status = response.Status, error = response.Error, expectedIndex = response.ExpectedIndex,
+                    localAppliedIndex = Control.Snapshot.LastAppliedIndex }))), backupPreflight: backupPreflight);
     }
 
     public static HostPersistence Compose(SqlStoreOptions options, SqlStorageHealthReport health)

@@ -5,7 +5,7 @@ using De6.Contracts;
 
 namespace De6.Server.Host;
 
-internal sealed class SqlCoordinatorStore(SqlBookingStore store, ClusterControl control) : Booking.Domain.IBookingStore
+internal sealed class SqlCoordinatorStore(SqlBookingStore store, ClusterControl control) : Booking.Domain.IBookingStore, IReservationPageStore
 {
     public long GetStableIndex() => control.Snapshot.StableIndex;
 
@@ -27,6 +27,10 @@ internal sealed class SqlCoordinatorStore(SqlBookingStore store, ClusterControl 
             r.SeatNo, r.OwnerId, r.Status, r.CreatedUtc, r.UpdatedIndex)).ToArray();
         return new(snapshot.DatasetId, snapshot.Epoch, snapshot.AppliedIndex, rows);
     }
+
+    public async ValueTask<ReservationsPage> ReadReservationsPageAsync(string owner, long expectedIndex, int offset,
+        CancellationToken cancellationToken = default) =>
+        await store.ReadReservationsPageAsync(owner, expectedIndex, offset, cancellationToken).ConfigureAwait(false);
 
     public Task<StoreApplyResult> DecideAndApplyAsync(AuthenticatedCommand command, AcceptedAuthority authority,
         long expectedNextIndex, CancellationToken cancellationToken = default) =>
