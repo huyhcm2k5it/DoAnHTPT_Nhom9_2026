@@ -120,9 +120,12 @@ public sealed class ClientRequestDispatcher
             string role = snap.Role.ToString().ToUpperInvariant();
             long epoch = snap.AcceptedAuthority?.Epoch ?? _control.CurrentEpoch;
             int leaderId = snap.AcceptedAuthority?.LeaderId ?? _control.LeaderId;
+            var runtime = (_coordinator as CommandCoordinator)?.RuntimeStatus;
             return JsonSerializer.Serialize(new { status = "OK", nodeId = _nodeId, datasetId = _datasetId, role,
                 epoch, acceptedLeaderId = leaderId, sqlHealthy = _sqlHealthy(), localAppliedIndex = snap.LastAppliedIndex,
-                stableIndex = snap.StableIndex, followerLag = _followerLag() });
+                stableIndex = snap.StableIndex, followerLag = _followerLag(), blockReason = snap.BlockReason,
+                queueDepth = runtime?.QueueDepth, replicationRetryCount = runtime?.ReplicationRetryCount,
+                pendingReplication = runtime?.PendingRequestId is not null });
         }
 
         // Check authentication for all business operations
@@ -231,7 +234,18 @@ public sealed class ClientRequestDispatcher
             if (reqId == Guid.Empty)
                 return "{\"status\":\"REJECTED\",\"error\":\"MISSING_REQUEST_ID\"}";
 
+            string? expectedHash = null;
+            if (payload.TryGetProperty("commandHash", out var hashValue))
+            {
+                if (hashValue.ValueKind != JsonValueKind.String || hashValue.GetString() is not { Length: 64 } hash ||
+                    hash.Any(c => !Uri.IsHexDigit(c)))
+                    return "{\"status\":\"REJECTED\",\"error\":\"INVALID_COMMAND_HASH\"}";
+                expectedHash = hash;
+            }
             var reply = await _coordinator.GetResultAsync(reqId, currentSession.OwnerId, cancellationToken).ConfigureAwait(false);
+            if (expectedHash is not null && reply.CommandHash is not null &&
+                !StringComparer.OrdinalIgnoreCase.Equals(expectedHash, reply.CommandHash))
+                return FormatCommandReply(new(TransportStatus.Rejected, null, ResultCodes.RequestConflict));
             return FormatCommandReply(reply);
         }
 
@@ -241,37 +255,9 @@ public sealed class ClientRequestDispatcher
             if (request.RequestId is not { } reqId || reqId == Guid.Empty)
                 return "{\"status\":\"REJECTED\",\"error\":\"MISSING_REQUEST_ID\"}";
 
-            BookingAction action = type switch
-            {
-                "HOLD" => BookingAction.Hold,
-                "CONFIRM" => BookingAction.Confirm,
-                "CANCEL" => BookingAction.Cancel,
-                _ => throw new InvalidOperationException()
-            };
+            if (!BookingCommandCodec.TryRead(payload, out var cmdData, out var error))
+                return RejectCommand(request, type, error);
 
-            if (!payload.TryGetProperty("tripId", out var tr) || tr.ValueKind != JsonValueKind.Number || !tr.TryGetInt32(out var tripId) ||
-                !payload.TryGetProperty("seatNo", out var st) || st.ValueKind != JsonValueKind.Number || !st.TryGetInt32(out var seatNo) ||
-                tripId != 1 || seatNo is < 1 or > 10)
-                return RejectCommand(request, type, "INVALID_COMMAND_FIELDS");
-
-            Guid? resId = null;
-            bool supplied = payload.TryGetProperty("reservationId", out var value) && value.ValueKind != JsonValueKind.Null;
-            if (action == BookingAction.Hold)
-            {
-                if (supplied) return RejectCommand(request, type, "INVALID_RESERVATION_ID");
-            }
-            else
-            {
-                // SDK canonical commands use N; typed Guid JSON uses D. Normalize only the
-                // parsed value, never the persisted command bytes or the command hash format.
-                if (!supplied || value.ValueKind != JsonValueKind.String ||
-                    !(Guid.TryParseExact(value.GetString(), "N", out var parsed) ||
-                      Guid.TryParseExact(value.GetString(), "D", out parsed)) || parsed == Guid.Empty)
-                    return RejectCommand(request, type, "INVALID_RESERVATION_ID");
-                resId = parsed;
-            }
-
-            var cmdData = new CommandData(action, tripId, seatNo, resId);
             string hash = BookingCanonical.CommandHash(_datasetId, currentSession.OwnerId, cmdData);
             var identity = new CommandIdentity(_datasetId, reqId, currentSession.OwnerId, hash, cmdData);
             var authCmd = new AuthenticatedCommand(identity);
@@ -312,6 +298,7 @@ public sealed class ClientRequestDispatcher
         {
             writer.WriteStartObject();
             writer.WriteString("status", statusStr);
+            if (reply.CommandHash is { } commandHash) writer.WriteString("commandHash", commandHash);
             if (reply.AppliedIndex is { } index) writer.WriteNumber("appliedIndex", index);
             if (reply.ErrorCode is { } error) writer.WriteString("error", error);
             if (reply.Status == TransportStatus.Final && reply.Result is { } result)

@@ -13,6 +13,9 @@ internal static partial class Program
 {
     private static async Task RunDesignConsistencyTests()
     {
+        await RunShutdownAndBackupReviewTests();
+        await RunArchitectureReviewTests();
+        await RunBookingHistoryTests();
         RunTest("V12 follower lag requires fresh progress from both backups at the same authority", () =>
         {
             var clock=new ReviewLagClock(); var tracker=new FollowerProgressTracker([1,2],clock);

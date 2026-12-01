@@ -71,7 +71,7 @@ public sealed class SdkBookingGateway : IBookingGateway
         try
         {
             ClientEnvelope response = await _executor.ExecuteAsync(identity, canonicalCommand, _ => null, cancellationToken).ConfigureAwait(false);
-            return Map(identity.RequestId, ClientReplyPayload.Parse(response.Payload));
+            return Map(identity.RequestId, ClientReplyPayload.Parse(response.Payload), _store is IClientRejectionStore);
         }
         catch (ClientStorageException exception)
         {
@@ -106,9 +106,10 @@ public sealed class SdkBookingGateway : IBookingGateway
             if (resolution.IsFinal)
                 return new CommandOutcome(requestId, CommandOutcomeKind.Final,
                     CanonicalProtocol.DeserializeBusinessResult(resolution.ResultPayload!.Value.Span), TransportStatus.Final, null);
-            string detail = resolution.TransportError is { } error ? Describe(error) : $"Cluster trả {resolution.Status}";
+            string detail = resolution.TransportError is { } error ? Describe(error) : resolution.ErrorCode ?? $"Cluster trả {resolution.Status}";
             CommandOutcomeKind kind = resolution.Status == TransportStatus.Rejected ? CommandOutcomeKind.Rejected : CommandOutcomeKind.Unresolved;
-            return new CommandOutcome(requestId, kind, null, resolution.Status, detail);
+            return new CommandOutcome(requestId, kind, null, resolution.Status, detail)
+                { IsTerminalRejection = resolution.IsTerminalRejection };
         }
         catch (Exception exception) when (exception is ClientStorageException || ClientStorageException.IsStorage(exception))
         {
@@ -159,11 +160,13 @@ public sealed class SdkBookingGateway : IBookingGateway
         return Encoding.UTF8.GetBytes(payload.GetRawText());
     }
 
-    private static CommandOutcome Map(Guid requestId, ClientReplyPayload reply) => reply.Status switch
+    private static CommandOutcome Map(Guid requestId, ClientReplyPayload reply, bool supportsRejections) => reply.Status switch
     {
         TransportStatus.Final => new CommandOutcome(requestId, CommandOutcomeKind.Final,
             CanonicalProtocol.DeserializeBusinessResult(reply.ResultPayload!.Value.Span), TransportStatus.Final, null),
-        TransportStatus.Rejected => new CommandOutcome(requestId, CommandOutcomeKind.Rejected, null, reply.Status, "Cluster từ chối khung lệnh."),
+        TransportStatus.Rejected => new CommandOutcome(requestId, CommandOutcomeKind.Rejected, null, reply.Status,
+            reply.ErrorCode ?? "Cluster từ chối khung lệnh.")
+            { IsTerminalRejection = supportsRejections && ClientReplyPayload.IsTerminalRejectionCode(reply.ErrorCode) },
         _ => new CommandOutcome(requestId, CommandOutcomeKind.Unresolved, null, reply.Status, $"Cluster trả {reply.Status}; lệnh được giữ để tra lại cùng RequestId.")
     };
 

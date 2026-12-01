@@ -21,7 +21,10 @@ public sealed record CommandOutcome(
     CommandOutcomeKind Kind,
     BusinessResult? Result,
     TransportStatus? Status,
-    string? Detail);
+    string? Detail)
+{
+    public bool IsTerminalRejection { get; init; }
+}
 
 /// <summary>
 /// What the UI controller needs from the client SDK. Production code uses <see cref="SdkBookingGateway"/>;

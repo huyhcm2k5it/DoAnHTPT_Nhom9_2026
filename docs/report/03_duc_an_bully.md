@@ -130,3 +130,8 @@ Khi chạy G3/G4, ghi commit SHA, node và dataset, round và epoch, RunId, mố
 2. Nguyễn Xuân Anh, *Bài giảng Hệ thống phân tán*, PTIT, 2014. Mục 2.3.5.1, tr. 59 về Bully, mục 2.6.6, tr. 88 về phục hồi, mục 2.8.5.2, tr. 106–107 về primary-based.
 3. Héctor García-Molina, *Elections in a Distributed Computing System*, IEEE Transactions on Computers 31(1), 1982, tr. 48–59, phụ lục I. [Bài báo gốc](https://csis.pace.edu/~marchese/CS865/Papers/garcia_elections.pdf)
 4. Nhóm 9, [Thiết kế V12](../De6_Thiet_Ke_Trien_Khai_V12.md), mục 2, 5–6, 12–15, 17 và phần nghiệm thu. [Báo cáo chung primary-backup và phục hồi](04_primary_backup_phuc_hoi.md)
+
+
+## Phụ lục tích hợp ngày 01/12/2026
+
+HostElectionWorker có vòng heartbeat riêng cho từng peer, tối đa một lời gọi đang chờ trên mỗi peer, độc lập với vòng phát hiện lỗi/bầu chọn. Một S1 blackhole không ngăn S3 gửi heartbeat cho S2. Detector vẫn dùng thời gian trôi đơn điệu, ngưỡng demo ba nhịp một giây. Bài test kiểm cả không bầu sai khi primary khỏe và vẫn chọn ứng viên khi thật sự mất liên lạc primary. Candidate không có quyền phục vụ. Freeze chấm dứt pending replication; receipt/conflict đến sau freeze không đổi trạng thái recovery. Giữ điều kiện fence thật, inspect hai survivor và kích hoạt manifest, liên hệ ND7/ND10/ND12/ND14.

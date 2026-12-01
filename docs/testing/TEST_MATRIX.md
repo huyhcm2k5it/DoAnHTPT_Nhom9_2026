@@ -1,13 +1,13 @@
 # Ma trận kiểm thử V12
 
-Nguồn: [V12 mục 20](../De6_Thiet_Ke_Trien_Khai_V12.md). Đây là kế hoạch nghiệm thu của implementation tương lai. **T01–T36 đều CHƯA CHẠY** trong bộ khung; không suy PASS từ build, smoke, startup `-Check` hay kiểm chứng mô hình hữu hạn.
+Nguồn là [V12 mục 20](../De6_Thiet_Ke_Trien_Khai_V12.md). Bảng này dùng nghiệm thu trên ba máy LAN, mỗi máy có một Host, một SQL và một quầy. Trạng thái T01–T36 cần record của lần chạy ba máy. Các kết quả unit, SQL và TLS loopback được ghi theo phạm vi riêng trong [bằng chứng local](LOCAL_INTEGRATION_EVIDENCE.md).
 
-## Kiểm tra bộ khung
+## Kiểm tra tự động và cấu hình
 
 | Phạm vi | Lệnh/tiêu chí | Ý nghĩa |
 | --- | --- | --- |
 | Build | `scripts/build.ps1` trả 0 | Các project compile; chưa chứng minh booking |
-| Smoke | `scripts/test.ps1` chạy assertion harness | Kiểm tra cấu hình sai/đúng và bootstrap không phục vụ; không phải T01 thực |
+| Smoke và unit | `scripts/test.ps1 -Configuration Release` chạy các executable harness | Cấu hình, domain, SDK, Control, Host và transport được kiểm tra trên máy chạy test |
 | Server check | `scripts/start-server.ps1 -NodeId 1` đến `3`, thêm `-Check` | Cấu hình hợp lệ, RECOVERING/ServingEnabled=false rồi thoát |
 | Client check | `scripts/start-client.ps1 -ClientId 1` đến `3`, thêm `-Check` | Cấu hình hợp lệ rồi thoát, không mở UI |
 
@@ -57,6 +57,8 @@ Mỗi test cần [record](TEST_RECORD_TEMPLATE.md), commit SHA, DatasetId, epoch
 | T36 | Một node chưa sẵn sàng rồi thêm lỗi | Dừng đúng giới hạn, không báo chịu được hai lỗi | Đức An | CHƯA CHẠY / — |
 
 ## Điều kiện chạy và kết luận
+
+Các hồi quy L01-L06 bổ sung theo V12 mục 20.1 được chạy local bằng executable harness. L01 kiểm tra blackhole peer và bầu ứng viên; L02 kiểm tra payload/pending v1; L03 kiểm tra GET_RESULT ràng buộc hash qua SDK/Host/coordinator; L04 kiểm tra đối soát quá giới hạn cũ, receipt sai, lỗi tạm, conflict, freeze và shutdown; L05 kiểm tra lịch sử nghiệp vụ hữu hạn với ba quầy; L06 kiểm tra metadata chẩn đoán qua wire. Record nằm trong LOCAL_INTEGRATION_EVIDENCE.md. PASS local của L01-L06 không đổi trạng thái nghiệm thu LAN của T01-T36.
 
 G1 có thể kiểm tra domain/SQL cục bộ nhưng không đủ nghiệm thu FINAL theo cấu hình ba bản sao. G2 cần primary+backup thật để kiểm tra durable result/ACK. G3–G4 cần đủ ba server, ba DB độc lập, client thật và fault hooks đúng mốc; mọi đợt lỗi bắt đầu từ ba bản đã đồng bộ. Một node chưa rejoin xong rồi thêm lỗi phải dừng theo T36.
 

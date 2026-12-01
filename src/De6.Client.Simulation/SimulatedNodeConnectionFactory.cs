@@ -55,7 +55,12 @@ public sealed class SimulatedNodeConnectionFactory : IClientNodeConnectionFactor
             if (type == "GET_RESULT")
             {
                 BusinessResult? r = request.RequestId is { } id ? _cluster.GetResult(_owner, id) : null;
-                body = r is null ? "{\"status\":\"NOT_FOUND\"}" : $"{{\"status\":\"FINAL\",\"result\":{System.Text.Encoding.UTF8.GetString(CanonicalProtocol.SerializeBusinessResult(r))}}}";
+                string? hash = request.RequestId is { } key ? _cluster.GetCommandHash(_owner, key) : null;
+                bool conflict = p.TryGetProperty("commandHash", out var expected) &&
+                    hash is not null && !StringComparer.OrdinalIgnoreCase.Equals(hash, expected.GetString());
+                body = conflict ? "{\"status\":\"REJECTED\",\"error\":\"REQUEST_CONFLICT\"}" :
+                    r is null ? "{\"status\":\"NOT_FOUND\"}" :
+                    $"{{\"status\":\"FINAL\",\"commandHash\":\"{hash}\",\"result\":{System.Text.Encoding.UTF8.GetString(CanonicalProtocol.SerializeBusinessResult(r))}}}";
             }
             else if (type == "GET_SEATS")
                 body = SnapshotReply(ReadModelCodec.WriteSeats(_cluster.ReadSeats()));

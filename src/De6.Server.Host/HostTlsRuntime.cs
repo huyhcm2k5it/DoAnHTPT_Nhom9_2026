@@ -23,6 +23,26 @@ internal sealed record HostTlsOptions(string CertificatePath, Dictionary<int, st
 
 internal static class HostTlsRuntime
 {
+    internal static bool ObserveBackupResponse(JsonElement payload, int nodeId, AcceptedAuthority authority,
+        long stableIndex, FollowerProgressTracker progress)
+    {
+        if (payload.ValueKind != JsonValueKind.Object ||
+            !payload.TryGetProperty("epoch", out var epoch) || epoch.ValueKind != JsonValueKind.Number ||
+            !epoch.TryGetInt64(out var actualEpoch) || actualEpoch != authority.Epoch ||
+            !payload.TryGetProperty("acceptedLeaderId", out var leader) || leader.ValueKind != JsonValueKind.Number ||
+            !leader.TryGetInt32(out var actualLeader) || actualLeader != authority.LeaderId ||
+            !payload.TryGetProperty("localAppliedIndex", out var index) || index.ValueKind != JsonValueKind.Number ||
+            !index.TryGetInt64(out var appliedIndex) || appliedIndex < 0)
+        {
+            progress.Forget(nodeId, authority);
+            return false;
+        }
+
+        progress.Observe(nodeId, authority, appliedIndex);
+        return appliedIndex == stableIndex && payload.TryGetProperty("status", out var status) &&
+            status.ValueKind == JsonValueKind.String && status.GetString() == "OK";
+    }
+
     public static async Task RunAsync(ServerOptions options, HostPersistence persistence, HostTlsOptions tls,
         SqlStoreOptions sql, CancellationToken cancellationToken)
     {
@@ -236,13 +256,7 @@ internal static class HostTlsRuntime
             {
                 var response = await ExchangeAsync(new { type = WireMessageTypes.CheckBackup, epoch, appliedIndex = stableIndex },
                     cancellationToken).ConfigureAwait(false);
-                var payload = response.Payload;
-                if (payload.TryGetProperty("epoch", out var observedEpoch) && observedEpoch.TryGetInt64(out var actualEpoch) && actualEpoch == epoch &&
-                    payload.TryGetProperty("acceptedLeaderId", out var leader) && leader.TryGetInt32(out var actualLeader) && actualLeader == local.NodeId &&
-                    payload.TryGetProperty("localAppliedIndex", out var index) && index.TryGetInt64(out var appliedIndex) && appliedIndex >= 0)
-                    progress.Observe(TargetNodeId, new(epoch, local.NodeId), appliedIndex);
-                else progress.Forget(TargetNodeId, new(epoch, local.NodeId));
-                return response.Payload.GetProperty("status").GetString() == "OK";
+                return ObserveBackupResponse(response.Payload, TargetNodeId, new(epoch, local.NodeId), stableIndex, progress);
             }
             catch (Exception ex) when (ex is IOException or SocketException or AuthenticationException or
                 OperationCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or InvalidDataException)

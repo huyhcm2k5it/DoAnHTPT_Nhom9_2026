@@ -51,10 +51,21 @@ public sealed class ClientNodeWireProtocol : IClientNodeWireProtocol
         var lag = payload.GetProperty("followerLag");
         long? followerLag = lag.ValueKind == JsonValueKind.Null ? null : lag.GetInt64();
 
-        return new ClientNodeStatus(nodeId, datasetId, role, epoch, acceptedLeaderId, sqlHealthy, localAppliedIndex, stableIndex, followerLag);
+        return new ClientNodeStatus(nodeId, datasetId, role, epoch, acceptedLeaderId, sqlHealthy, localAppliedIndex, stableIndex, followerLag)
+        {
+            BlockReason = payload.TryGetProperty("blockReason", out var reason) && reason.ValueKind == JsonValueKind.String ? reason.GetString() : null,
+            QueueDepth = payload.TryGetProperty("queueDepth", out var depth) && TryReadInt32(depth, out int count) ? count : null,
+            ReplicationRetryCount = payload.TryGetProperty("replicationRetryCount", out var retries) && retries.ValueKind == JsonValueKind.Number ? retries.GetInt64() : null
+        };
     }
 
     public ReadOnlyMemory<byte> SerializeEnvelope(ClientEnvelope envelope) => WireCodec.SerializeEnvelope(envelope);
 
     public ClientEnvelope DeserializeEnvelope(ReadOnlyMemory<byte> responseFrame) => WireCodec.DeserializeEnvelope(responseFrame);
+
+    private static bool TryReadInt32(JsonElement element, out int value)
+    {
+        value = 0;
+        return element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out value);
+    }
 }

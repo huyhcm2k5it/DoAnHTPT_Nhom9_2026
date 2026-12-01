@@ -41,6 +41,8 @@ public sealed record BookingDecision(DecisionKind Kind, SeatView? SeatAfter, Res
 public sealed record CommandReply(TransportStatus Status, BusinessResult? Result, string? ErrorCode = null)
 {
     public long? AppliedIndex { get; init; }
+    // Transport metadata; the persisted BusinessResult v1 stays unchanged.
+    public string? CommandHash { get; init; }
 }
 
 public sealed record PersistedEvent(Guid DatasetId, long LogIndex, long Epoch, int WriterId, Guid EventId,

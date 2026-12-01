@@ -31,3 +31,8 @@ Dẫn TestID theo ma trận T01-T36, commit SHA, record, log/oracle và kết qu
 ## 7 Nhận xét và tài liệu tham khảo
 
 Ghi phần chưa hoàn thành, câu hỏi bảo vệ và nguồn đã dùng; không coi test dự kiến là PASS.
+
+
+## Phụ lục tích hợp ngày 01/12/2026
+
+Phụ lục tích hợp đã triển khai: Contracts.BookingCommandCodec giải mã chung HOLD/CONFIRM/CANCEL; kiểm identity/hash/payload khi ghi và mở lại pending. GET_RESULT của SDK gửi commandHash, Host so với RequestResults, FINAL lookup phải kèm hash khớp. REQUEST_CONFLICT được giữ bền vững và khóa gửi lại; hash thiếu/sai giữ pending. UUID N/D và file pending v1 đúng hợp đồng vẫn dùng được. Host/SDK cần nâng cùng build, BusinessResult v1 không đổi. Status thêm blockReason, queueDepth, replicationRetryCount, pendingReplication; UI tách số liệu chẩn đoán khỏi kết quả nghiệp vụ. Nội dung thuộc ND2 định danh/truyền thông và ND12 truyền thông tin cậy. Phụ lục này không biến các phần khung báo cáo cá nhân ở trên thành record đã nghiệm thu LAN.

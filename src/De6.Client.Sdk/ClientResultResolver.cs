@@ -34,11 +34,14 @@ public sealed class ClientResultResolver
         CancellationToken cancellationToken = default)
     {
         await ValidatePendingAsync(pending, cancellationToken).ConfigureAwait(false);
+        if (pending.RejectionCode == ResultCodes.RequestConflict)
+            return ClientResultResolution.Unresolved(null, status: TransportStatus.Rejected)
+                with { ErrorCode = pending.RejectionCode };
 
         ClientEnvelope lookup;
         try
         {
-            lookup = await SendGetResultAsync(pending.Identity.RequestId, cancellationToken).ConfigureAwait(false);
+            lookup = await SendGetResultAsync(pending.Identity, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsUncertain(exception))
         {
@@ -46,11 +49,13 @@ public sealed class ClientResultResolver
         }
 
         ClientReplyPayload lookupReply = ClientReplyPayload.Parse(lookup.Payload);
+        ValidateResultIdentity(pending.Identity, lookupReply, requireHash: true);
+        await PersistRejectionAsync(pending.Identity.RequestId, lookupReply).ConfigureAwait(false);
         if (lookupReply.Status == TransportStatus.Final)
             return await PersistFinalAsync(pending.Identity.RequestId, lookup, lookupReply, false).ConfigureAwait(false);
 
         if (lookupReply.Status != TransportStatus.NotFound)
-            return ClientResultResolution.Unresolved(null, lookup, lookupReply.Status);
+            return ClientResultResolution.Unresolved(null, lookup, lookupReply.Status) with { ErrorCode = lookupReply.ErrorCode };
 
         ClientEnvelope retry;
         try
@@ -66,10 +71,25 @@ public sealed class ClientResultResolver
         }
 
         ClientReplyPayload retryReply = ClientReplyPayload.Parse(retry.Payload);
+        ValidateResultIdentity(pending.Identity, retryReply, requireHash: false);
         if (retryReply.Status == TransportStatus.Final)
             return await PersistFinalAsync(pending.Identity.RequestId, retry, retryReply, true).ConfigureAwait(false);
 
-        return ClientResultResolution.Unresolved(null, retry, retryReply.Status, retried: true);
+        bool rejected = await PersistRejectionAsync(pending.Identity.RequestId, retryReply).ConfigureAwait(false);
+
+        return ClientResultResolution.Unresolved(null, retry, retryReply.Status, retried: true)
+            with { IsTerminalRejection = rejected, ErrorCode = retryReply.ErrorCode };
+    }
+
+    internal async Task<bool> PersistRejectionAsync(Guid requestId, ClientReplyPayload reply)
+    {
+        if (reply.Status != TransportStatus.Rejected ||
+            (!ClientReplyPayload.IsTerminalRejectionCode(reply.ErrorCode) && reply.ErrorCode != ResultCodes.RequestConflict) ||
+            _pendingStore is not IClientRejectionStore rejectedStore) return false;
+        try { await rejectedStore.SaveRejectedAsync(requestId, reply.ErrorCode!, CancellationToken.None).ConfigureAwait(false); }
+        catch (Exception error) when (ClientStorageException.IsStorage(error))
+        { throw new ClientStorageException(requestId, mayHaveBeenSent: true, error); }
+        return ClientReplyPayload.IsTerminalRejectionCode(reply.ErrorCode);
     }
 
     public async Task<IReadOnlyList<ClientResultResolution>> ResolveAllAsync(CancellationToken cancellationToken = default)
@@ -84,12 +104,20 @@ public sealed class ClientResultResolver
         return results;
     }
 
-    private async Task<ClientEnvelope> SendGetResultAsync(Guid requestId, CancellationToken cancellationToken)
+    private async Task<ClientEnvelope> SendGetResultAsync(CommandIdentity identity, CancellationToken cancellationToken)
     {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new { type = "GET_RESULT" });
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new { type = "GET_RESULT", commandHash = identity.CommandHash });
         using JsonDocument document = JsonDocument.Parse(bytes);
         return await _routeManager.SendAsync(
-            new ClientRequest(requestId, document.RootElement.Clone()), cancellationToken).ConfigureAwait(false);
+            new ClientRequest(identity.RequestId, document.RootElement.Clone()), cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static void ValidateResultIdentity(CommandIdentity identity, ClientReplyPayload reply, bool requireHash)
+    {
+        if (reply.Status != TransportStatus.Final) return;
+        if (reply.CommandHash is null && !requireHash) return; // Older mutation replies remain compatible.
+        if (!StringComparer.OrdinalIgnoreCase.Equals(reply.CommandHash, identity.CommandHash))
+            throw new InvalidDataException("FINAL does not identify the expected command; pending is preserved.");
     }
 
     private async Task<ClientResultResolution> PersistFinalAsync(
@@ -123,14 +151,11 @@ public sealed class ClientResultResolver
         if (!StringComparer.OrdinalIgnoreCase.Equals(expectedHash, identity.CommandHash))
             throw new InvalidDataException("Pending CommandHash does not match its identity.");
 
-        using JsonDocument document = JsonDocument.Parse(pending.CanonicalCommand);
-        byte[] roundTrip = JsonSerializer.SerializeToUtf8Bytes(document.RootElement);
-        if (!roundTrip.AsSpan().SequenceEqual(pending.CanonicalCommand.Span))
-            throw new InvalidDataException("Pending command is not canonical JSON.");
+        BookingCommandCodec.ValidateBoundPayload(identity, pending.CanonicalCommand);
 
         IReadOnlyList<PendingCommand> persisted = await _pendingStore.ReadUnresolvedCommandsAsync(cancellationToken).ConfigureAwait(false);
         PendingCommand? stored = persisted.FirstOrDefault(x => x.Identity.RequestId == identity.RequestId);
-        if (stored is null || stored.Identity != identity ||
+        if (stored is null || stored.Identity != identity || stored.RejectionCode != pending.RejectionCode ||
             !stored.CanonicalCommand.Span.SequenceEqual(pending.CanonicalCommand.Span))
             throw new InvalidOperationException("Resolver input does not match the durable pending command.");
     }
@@ -148,6 +173,8 @@ public sealed record ClientResultResolution(
     Exception? TransportError)
 {
     public bool IsFinal => Status == TransportStatus.Final && ResultPayload is { IsEmpty: false };
+    public bool IsTerminalRejection { get; init; }
+    public string? ErrorCode { get; init; }
 
     internal static ClientResultResolution Unresolved(
         Exception? error,
@@ -158,6 +185,12 @@ public sealed record ClientResultResolution(
 
 internal sealed record ClientReplyPayload(TransportStatus Status, ReadOnlyMemory<byte>? ResultPayload)
 {
+    public string? ErrorCode { get; init; }
+    public string? CommandHash { get; init; }
+
+    internal static bool IsTerminalRejectionCode(string? code) =>
+        code is "INVALID_COMMAND_FIELDS" or "INVALID_RESERVATION_ID";
+
     public static ClientReplyPayload Parse(JsonElement payload)
     {
         if (payload.ValueKind != JsonValueKind.Object)
@@ -198,7 +231,11 @@ internal sealed record ClientReplyPayload(TransportStatus Status, ReadOnlyMemory
         if (status != TransportStatus.Final && result is not null)
             throw new InvalidDataException("Only FINAL may contain a business result payload.");
 
-        return new ClientReplyPayload(status, result);
+        string? error = TryGetProperty(payload, "error", out var errorElement) && errorElement.ValueKind == JsonValueKind.String
+            ? errorElement.GetString() : null;
+        string? hash = TryGetProperty(payload, "commandHash", out var hashElement) && hashElement.ValueKind == JsonValueKind.String
+            ? hashElement.GetString() : null;
+        return new ClientReplyPayload(status, result) { ErrorCode = error, CommandHash = hash };
     }
 
     private static bool TryGetProperty(JsonElement element, string name, out JsonElement value)

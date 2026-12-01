@@ -26,12 +26,12 @@
     3. **Release**: Sau khi lệnh hoàn tất bền vững, Coordinator giải phóng khóa để xử lý yêu cầu tiếp theo trong hàng đợi.
 
 ### 1.2 Giao thức nhân bản Primary-Backup đồng bộ (Primary-Based Synchronous Replication)
-- **Căn cứ bài giảng**: Slide **Nội dung 14: Nhất quán và nhân bản**, slide 18 ("Giao thức dựa trên bản chính").
+- **Căn cứ bài giảng**: Slide **Nội dung 14: Nhất quán và nhân bản**, slide 15 ("Giao thức dựa trên bản chính").
 - **Căn cứ giáo trình**: Sách *Các Hệ Thống Phân Tán* (Nguyễn Xuân Anh, 2014), mục 2.8.5.2 "Giao thức dựa trên bản chính", trang 106–107.
 - **Nguyên lý hoạt động**:
   - Để đảm bảo tính sẵn sàng và khả năng chịu lỗi dừng (crash-fault tolerance), mô hình gồm một bản chính (**Primary**) và hai bản sao lưu (**Backup**).
   - Mọi thao tác ghi (mutation) đều phải gửi tới Primary. Primary đóng vai trò phân định thứ tự logic (`LogIndex`), sinh sự kiện bất biến (`PersistedEvent`), ghi nhận cục bộ (`LocalApplied`), và đồng thời phát tán sự kiện tới các Backup (`SynchronousReplicaSender`).
-  - Giao thức yêu cầu đạt **Quorum đa số ($\ge 2/3$)**: Primary chỉ được công nhận kết quả là bền vững (`StableIndex`) và trả kết quả chính thức (`FINAL`) cho client khi có ít nhất 1 node Backup gửi lại biên lai xác nhận (`AppliedReceipt`) hợp lệ khớp toàn bộ chữ ký băm SHA-256, Epoch và LogIndex.
+  - Giao thức yêu cầu đạt **Quorum đa số ($\ge 2/3$)**: Primary chỉ được công nhận kết quả là bền vững (`StableIndex`) và trả kết quả chính thức (`FINAL`) cho client khi có ít nhất 1 node Backup gửi lại biên lai xác nhận (`AppliedReceipt`) hợp lệ khớp toàn bộ hash SHA-256, Epoch và LogIndex.
 
 ---
 
@@ -70,13 +70,13 @@
    - Mọi truy vấn đọc có thẩm quyền (`GetSeatsAsync`, `GetMyReservationsAsync`) bắt buộc phải đợi khóa `_mutationLock` giải phóng sau khi mutation đạt `StableIndex` để ngăn chặn hoàn toàn dirty read.
 3. **Kiểm tra biên lai đối ngẫu (Mutual Receipt Matching)**:
    - Receipt từ backup phải xuất phát từ đúng kênh kết nối được chỉ định (`receipt.NodeId == channel.TargetNodeId`), ngăn chặn việc nhận sai hoặc giả mạo nguồn gốc node ACK.
-4. **Kiểm tra rào chắn thẩm quyền hai đầu (Double-Ended Epoch Fencing)**:
+4. **Kiểm tra authority trước và sau thao tác đọc**:
    - Mọi thao tác đọc đều ghi nhận `CurrentEpoch` trước khi truy vấn store và xác minh lại tính hợp lệ của gate/epoch sau khi truy vấn hoàn tất. Nếu Primary bị tước quyền (demote/freeze) giữa chừng, kết quả đọc sẽ bị hủy bỏ ngay lập tức.
 5. **Tính bất biến định danh và kết quả (Idempotency Invariance)**:
    - Gửi lại lệnh cùng `RequestId` và cùng `CommandHash` luôn nhận lại kết quả cũ (kể cả kết quả thất bại nghiệp vụ). Thay đổi dữ liệu trong lệnh với cùng `RequestId` lập tức bị chặn với lỗi `REQUEST_CONFLICT`.
 
 ### 3.2 Giới hạn hệ thống
-- **Nút cổ chai tập trung**: Thông lượng ghi bị giới hạn bởi tốc độ của Single Worker Loop và độ trễ mạng khi đợi Quorum ACK từ backup. Tuy nhiên, với bài toán 10 ghế của 1 chuyến tàu, thiết kế này đem lại tính nhất quán tuần tự tuyệt đối (Strict Sequential Consistency).
+- **Nút cổ chai tập trung**: Thông lượng ghi bị giới hạn bởi tốc độ của Single Worker Loop và độ trễ mạng khi đợi Quorum ACK từ backup. Tuy nhiên, với bài toán 10 ghế của 1 chuyến tàu, thiết kế chọn một thứ tự cập nhật và chỉ công bố trạng thái Stable. Mục tiêu nhất quán cần được kiểm tra qua lịch sử gọi/trả và giữ đúng giả thiết authority/fencing của V12; không suy ra một bảo đảm tuyệt đối chỉ từ single worker.
 - **Phụ thuộc vào tích hợp đa tiến trình**: Các kiểm chứng hiện tại được thực thi trên môi trường kiểm thử đơn vị độc lập (`De6.Domain.UnitTests`) sử dụng bộ giả lập hợp đồng (`FakePeerChannel`, `FakeBookingStore`). Việc kiểm chứng khả năng chịu lỗi phân vùng mạng thật sự cần được tiến hành tại các Cổng tích hợp G1 và G2.
 
 ---
@@ -104,7 +104,7 @@ Dưới đây là các dấu vết luồng thực thi được kiểm chứng th
 - **Dấu vết ghi nhận**:
   1. Hàng đợi `_queue` tiếp nhận cả 3 lệnh tuần tự vào bộ đệm.
   2. Worker lấy `Req_A` xử lý: Ghế 1 đang `AVAILABLE` $\rightarrow$ `BookingDecisionEngine` sinh `OK_HELD` (`HeldCreated`).
-  3. Coordinator gọi `ApplyLocalAsync` $\rightarrow$ sinh `PersistedEvent` tại `LogIndex = 1` $\rightarrow$ Đạt `LocalApplied`.
+  3. Coordinator gọi `DecideAndApplyAsync` $\rightarrow$ sinh `PersistedEvent` tại `LogIndex = 1` $\rightarrow$ Đạt `LocalApplied`.
   4. Bộ gửi `SynchronousReplicaSender` gửi sự kiện qua kênh backup $\rightarrow$ nhận `AppliedReceipt` hợp lệ từ Backup 2.
   5. Coordinator gọi `MarkStableAsync(1)` $\rightarrow$ cập nhật `StableIndex = 1`.
   6. `Req_A` hoàn tất và trả về kết quả `TransportStatus.Final` kèm mã `OK_HELD`.
@@ -118,7 +118,8 @@ Dưới đây là các dấu vết luồng thực thi được kiểm chứng th
 - **Dấu vết ghi nhận**:
   1. Client gửi `HOLD` ghế 3 tới Primary.
   2. Primary thực thi cục bộ $\rightarrow$ gửi `PersistedEvent` sang Backup Node 2.
-  3. Backup Node 2 tiếp nhận sự kiện, ghi nhận vào danh sách sự kiện bền vững và sinh `AppliedReceipt(NodeId: 2, LogIndex: 1, EventHash: ...)`.
+  3. Backup Node 2 tiếp nhận sự kiện, ghi nhận vào danh sách sự kiện của fixture đơn vị rồi sinh `AppliedReceipt(NodeId: 2, LogIndex: 1, EventHash: ...)`.
+  Danh sách RAM của fixture chỉ kiểm tra hợp đồng, không chứng minh độ bền vững SQL.
   4. `SynchronousReplicaSender` xác minh biên lai: `receipt.NodeId == 2`, khớp Epoch, LogIndex và EventHash $\rightarrow$ Trả về kết quả Quorum thành công.
   5. Primary nâng `StableIndex = 1` và trả `TransportStatus.Final` về cho client.
   6. **Kịch bản lỗi Backup**: Khi kênh Backup bị ngắt kết nối (`ShouldSucceed = false`), `SynchronousReplicaSender` timeout và trả về kết quả không chắc chắn (Uncertain). Primary không được phép tăng `StableIndex` và trả về `TransportStatus.Unknown` cho client.
@@ -132,14 +133,15 @@ Toàn bộ các yêu cầu thuộc phạm vi của Gia Quân được bao phủ 
 
 - **Lệnh thực thi**:
   ```powershell
-  Set-Location C:\QTD\Nam4\CacHeThongPhanTan\DoAnHTPT_Nhom9_2026
   .\scripts\test.ps1 -Configuration Release
   ```
-- **Kết quả nghiệm thu**:
+- **Record đơn vị cũ trước đợt mở rộng ngày 01/12/2026**:
   - **Smoke Tests**: `23/23 assertions passed` (Kiểm tra tính hợp lệ của cấu hình node, thư mục dữ liệu, endpoint và trạng thái boot `RECOVERING`).
   - **Domain Unit Tests**: **`85/85 tests PASSED`** (Tỷ lệ đạt 100%, 0 Warning, 0 Error).
 
-### Bảng đối chiếu các nhóm kiểm thử trọng tâm:
+Record trên và bảng số lượng dưới đây là snapshot 85 ca trước đây. Record hiện hành nằm trong [bằng chứng tích hợp](../testing/LOCAL_INTEGRATION_EVIDENCE.md), gồm 174/174 ca Domain và các bộ SQL/TLS riêng. Không cộng số của hai snapshot để suy ra tổng test.
+
+### Bảng đối chiếu các nhóm kiểm thử trọng tâm của snapshot cũ:
 | Nhóm kiểm thử | Số lượng test | Nội dung kiểm chứng chính |
 | :--- | :---: | :--- |
 | **Q1: Contracts & Canonical** | 20 | Băm chuẩn SHA-256 (`CommandHash`, `SeedHash`, `EventHash`), định dạng JSON UTF-8 cố định, cấu trúc receipt bàn giao. |
@@ -162,3 +164,10 @@ Phần việc của **Nguyễn Gia Quân** đã hoàn thành đầy đủ các c
 1. ThS. Lê Ngọc Bảo, *Bài giảng Các Hệ Thống Phân Tán*, PTIT HCM (Nội dung 7: Loại trừ tương hỗ; Nội dung 14: Nhất quán và nhân bản).
 2. TS. Nguyễn Xuân Anh (2014), *Giáo trình Các Hệ Thống Phân Tán*, NXB Thông Tin và Truyền Thông.
 3. Nhóm 9 (2026), *Đặc tả thiết kế triển khai mô phỏng bán vé tàu 10 ghế V12*.
+
+
+## Cập nhật tích hợp kiến trúc ngày 01/12/2026
+
+Coordinator giữ grant khi event chưa Stable. Sau khi trả UNKNOWN, worker đối soát nguyên event với backoff 1/2/4/8/15 giây cộng jitter tối đa 250 ms; mỗi lượt replica timeout 5 giây. Receipt sai không mở quyền, lỗi tạm tiếp tục chờ, conflict đóng để điều tra. Freeze/đổi authority và shutdown chấm dứt đối soát cũ. GET_RESULT phản hồi CommandHash của RequestResults trong metadata để Host/SDK kiểm đúng ý định. Không đổi BusinessResult hoặc tạo event mới khi retry.
+
+Authority được kiểm tra tại cổng ghi/đọc cục bộ. Epoch không tự cách ly máy khác, nên promotion vẫn cần thao tác fence thật và đối soát hai survivor của Đức An. Bộ kiểm tra lịch sử trong BookingHistoryTests dùng mô hình độc lập với BookingDecisionEngine, bao gồm thứ tự thời gian thực, ba quầy và retry; phạm vi là lịch sử test hữu hạn. Liên hệ ND7 loại trừ, ND10 worker, ND11 giao tác và ND12/ND14 phục hồi/nhân bản.

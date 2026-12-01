@@ -1,8 +1,8 @@
 # Thiết kế triển khai mô phỏng bán vé tàu 10 ghế
 
-Phiên bản V12 ngày 14 tháng 11 năm 2026
+Phiên bản V12 ngày 14 tháng 11 năm 2026, cập nhật triển khai ngày 01 tháng 12 năm 2026
 
-Đề 6 học phần Các hệ thống phân tán PTIT cơ sở TP.HCM. Căn cứ đề bài ưu tiên là bản HTPT 26-27 theo lựa chọn của người học. Trọng tâm kiến thức là các bài giảng ThS. Lê Ngọc Bảo. Nhóm hiện có bốn thành viên làm việc trên năm máy: ba server lưu ba bản sao SQL độc lập và ba tiến trình quầy trên hai máy còn lại.
+Đề 6 học phần Các hệ thống phân tán PTIT cơ sở TP.HCM. Căn cứ đề bài ưu tiên là bản HTPT 26-27 theo lựa chọn của người học. Trọng tâm kiến thức là các bài giảng ThS. Lê Ngọc Bảo. Nhóm có bốn thành viên triển khai trên ba máy LAN. Mỗi máy chạy một Server.Host, một database SQL riêng và một quầy WinForms với pending riêng.
 
 **Quyết định kiến trúc:** điều phối tập trung các thao tác nghiệp vụ, bầu ứng viên bằng Bully và nhân bản primary-backup đồng bộ. Một kết quả chỉ được trả FINAL sau khi cùng sự kiện và kết quả đã được lưu bền vững ở primary cùng ít nhất một backup. Chuyển quyền có kiểm soát sau khi cách ly writer cũ và đối soát hai bản sao. Không tự promote chỉ vì timeout.
 
@@ -40,7 +40,9 @@ Không coi .NET, TCP hay ACID là thuật toán phân tán thứ tư. Cũng khô
 | Chịu lỗi và phục hồi | ND12 slide 2-3, 6, 8-9, 11-14 | Crash ở các mốc, replay, phát hiện thiếu dữ liệu và cách ly writer |
 | Xác thực và quyền | ND13 slide 4-5, 8 | Chủ reservation từ phiên; peer chỉ từ thành viên xác thực |
 
-Đây là ma trận đối chiếu nội dung, không phải bảng mã CLO chính thức. Đề cương INT1405 công khai của PTIT hỗ trợ phạm vi môn nhưng chưa xác định CLO/rubric của lớp thầy Bảo. Khi có đề cương đúng lớp, gắn mã CLO vào chính các minh chứng này, không tự đặt tỷ trọng điểm.
+Ma trận trên đối chiếu nội dung bài giảng và minh chứng trong đồ án. Mã CLO và tỷ trọng đánh giá cần lấy từ đề cương đúng lớp thầy Bảo. Trong khi chờ tài liệu đó, nhóm dùng đề cương INT1405 công khai để tham chiếu phạm vi, đồng thời ghi đúng mục bài giảng của thầy cho từng minh chứng.
+
+Phạm vi hoàn thiện tập trung vào mô phỏng bán vé 10 ghế, một coordinator, Bully chọn ứng viên, nhân bản primary-backup, giao tác cục bộ và phục hồi. TLS, RequestId, log và hash hỗ trợ truyền thông tin cậy, xác thực và kiểm chứng dữ liệu. Mỗi thay đổi triển khai cần giải thích được bằng các nội dung học trong bảng và một tình huống cụ thể của bài bán vé.
 
 ## 3 Lựa chọn và giả thiết kiến trúc
 
@@ -62,13 +64,11 @@ Không cam kết chịu lỗi thứ hai khi node thứ nhất chưa được ph�
 
 | Máy | Tiến trình | Lưu trữ |
 | --- | --- | --- |
-| M1 | Server.Host S1 | SQL DB1 chỉ S1 ghi |
-| M2 | Server.Host S2 | SQL DB2 chỉ S2 ghi |
-| M3 | Server.Host S3 | SQL DB3 chỉ S3 ghi |
-| M4 | Client.WinForms C1 | Pending riêng của quầy A |
-| M5 | Client.WinForms C2 và C3 | Hai thư mục pending và hai phiên đăng nhập riêng |
+| M1 | Server.Host S1 và Client.WinForms C1 | de6_S1 chỉ S1 ghi, pending riêng của quầy A |
+| M2 | Server.Host S2 và Client.WinForms C2 | de6_S2 chỉ S2 ghi, pending riêng của quầy B |
+| M3 | Server.Host S3 và Client.WinForms C3 | de6_S3 chỉ S3 ghi, pending riêng của quầy C |
 
-Các server có kết nối peer trực tiếp từng cặp S1-S2, S1-S3, S2-S3. Không chuyển tiếp qua S2 như một mắt xích bắt buộc. Client SDK chứa danh sách ba endpoint và thử kết nối lại; SDK là thư viện trong client, không phải máy thứ sáu.
+Các server có kết nối peer trực tiếp từng cặp S1-S2, S1-S3, S2-S3. Client SDK chứa danh sách ba endpoint và chọn primary hiện hành. Quầy cùng máy với backup vẫn gửi nghiệp vụ qua LAN tới primary. Khi một máy tắt, cả server, SQL và quầy trên máy đó cùng mất. Hai quầy còn lại có thể tiếp tục sau khi cụm đáp ứng điều kiện phục vụ.
 
 Port client 9001 và peer 9100 trên từng IP. Cùng số port trên các máy khác nhau hợp lệ. SQL chỉ nhận kết nối cục bộ của Server.Host; client không có connection string SQL. Không đặt cả ba SQL trên cùng một máy rồi gọi đó là demo chịu lỗi ba máy.
 
@@ -189,7 +189,12 @@ Một mutation chỉ có đúng một event. Không thay payload khi đổi back
 
 Nếu hết thời gian replication mà chưa có ACK, trả UNKNOWN khi còn kết nối và chuyển BLOCKED_UNCERTAIN. Không xử lý mutation hoặc đọc nghiệp vụ tiếp. Tiếp tục đối soát/nhân bản đúng event này; khi xác nhận được hai bản bền vững thì mở gate và client có thể GET_RESULT. Primary đang sống không được tùy ý bỏ event LocalApplied để tiếp tục lịch sử khác.
 
+Sau UNKNOWN, một worker giữ trách nhiệm đối soát đúng event bền vững trong cùng authority. Khoảng chờ nền tăng 1, 2, 4, 8, 15 giây và giữ trần 15 giây, cộng jitter 0..250 ms; mỗi đợt gọi replica có deadline 5 giây. Đây là giới hạn tốc độ đối soát, không kéo dài vô hạn thời gian chờ của quầy. Mất kết nối tạm thời tiếp tục chờ, receipt sai không mở gate. Prefix conflict hoặc lỗi không được phân loại tạm thời đóng quyền để điều tra. Shutdown hủy worker; freeze/đổi authority chấm dứt quyền đối soát cũ. Phản hồi đến sau freeze không được đổi trạng thái phục hồi. Restart dùng log SQL và quy trình recovery hiện có, không dựa vào timer RAM.
+
+
 Client ngắt kết nối không hủy operation đã bắt đầu. CancellationToken của socket không được dùng để rollback hay bỏ replication sau LocalApplied. Lệnh còn nằm trong queue, chưa bắt đầu, có thể bị từ chối an toàn; SDK vẫn giữ RequestId để retry.
+
+Khi host dừng trong lúc gọi Apply SQL hoặc chờ nhân bản, kết quả commit có thể chưa quan sát được. Nếu còn trả lời được, coordinator trả UNKNOWN và đóng quyền phục vụ. Lệnh chắc chắn chưa gọi Apply có thể trả CLUSTER_NOT_READY. Quầy giữ RequestId để truy kết quả sau recovery.
 
 **Chỉnh đúng nhận thức:** Apply ở primary trước nhân bản không tự nó là lỗi. Lỗi là trả thành công/cho đọc hoặc quyết định lệnh tiếp quá sớm, hay phục hồi từ bản sao thiếu lịch sử. V12 cho phép local Apply trước replication nhưng khóa công bố và chỉ FINAL sau hai bản lưu bền vững. Không gọi SQL commit này là distributed commit/2PC.
 
@@ -267,11 +272,13 @@ Mỗi frame gồm UInt32 big-endian N rồi N byte JSON UTF-8; 1 <= N <= 1 MiB. 
 | LOGIN | Tài khoản quầy, tạo phiên trên node mới |
 | HOLD/CONFIRM/CANCEL | DatasetId, RequestId, TripId, SeatNo, ReservationId khi cần; Owner từ phiên |
 | GET_SEATS/GET_MY_RESERVATIONS | Đọc snapshot có thẩm quyền kèm Epoch/AppliedIndex |
-| GET_RESULT | RequestId; FINAL chỉ từ tiền tố Stable, NOT_FOUND chỉ tại primary READY |
+| GET_RESULT | RequestId và CommandHash mong đợi từ SDK; FINAL kèm commandHash ngoài BusinessResult, chỉ từ tiền tố Stable; NOT_FOUND chỉ tại primary READY |
 | GET_CLUSTER_STATUS | Vai trò, SQL health, LocalApplied, Stable, follower lag; không dùng như kết quả bán vé |
 | APPEND_APPLY/ACK_APPLIED | Quyền peer hiện hành, event nguyên byte; ACK đúng event/hash sau SQL commit |
 | REPLAY_ENTRY | RecoveryContext đã được admin cài trên node đóng gate; event lịch sử theo thứ tự, không sửa epoch cũ |
 | ELECTION/ANSWER/COORDINATOR | SenderId, round, dataset và trạng thái đủ điều kiện; không cấp quyền ghi |
+
+GET_CLUSTER_STATUS bổ sung blockReason, queueDepth, replicationRetryCount và pendingReplication. Số retry là bộ đếm của tiến trình hiện tại. UI hiển thị hàng đợi và số lượt đối soát; log replication_pending/retry/resumed/conflict/fault chứa dataset/node/epoch/RequestId/EventId/LogIndex. Các trường này giúp tìm nguyên nhân, không cấp quyền phục vụ hay thay chứng cứ lưu bền vững.
 
 Trong GET_CLUSTER_STATUS, followerLag là độ trễ lớn nhất theo LogIndex của hai backup ở authority hiện hành, dựa trên phản hồi peer xác thực mới dưới 5 giây. Thiếu mốc của một backup, mốc quá hạn/khác authority hoặc chưa biết vị trí primary thì trả null, không giả định bằng 0. Đây là telemetry có thời điểm quan sát, không thay điều kiện Stable, đối soát hash/digest hoặc oracle nghiệm thu.
 
@@ -312,7 +319,15 @@ Restart một process luôn bắt đầu RECOVERING. Nếu đó là primary, kh�
 
 UI hiển thị 10 ghế với nhãn AVAILABLE/HELD/SOLD bên cạnh màu. Tách biểu diễn “đang gửi/UNKNOWN” của lệnh khỏi trạng thái ghế đã xác nhận. Có danh sách giữ ghế của chính quầy. GET_RESULT chỉ trả ResultPayload cho đúng OwnerId từ phiên; tài khoản khác không được đọc vé/kết quả của người khác.
 
+Contracts.BookingCommandCodec là cách giải mã chung cho Host và pending SDK. Chấp nhận type hoặc action cùng nghĩa, UUID N/D tương đương; từ chối trường JSON trùng và hai alias trái nghĩa. Trước khi lưu/gửi và khi đọc lại pending v1, SDK kiểm tra payload khớp CommandData và CommandHash; giữ nguyên bytes đã lưu khi gửi lại. Pending bị sai giữ lại để điều tra, không tự sửa hoặc xóa.
+
+GET_RESULT từ SDK mang CommandHash mong đợi. Host so sánh với command đã lưu và trả REQUEST_CONFLICT khi khác; FINAL phản hồi commandHash trong metadata, BusinessResult v1 giữ nguyên. SDK không nhận FINAL lookup thiếu/sai hash và không chuyển pending thành resolved. Client cũ vẫn gọi GET_RESULT chỉ bằng RequestId/owner được, nhưng SDK mới cần Host mới để resolve an toàn. Mutation reply cũ được chấp nhận khi không có hash; khi có hash phải khớp. Cập nhật Host và SDK cùng bản build khi triển khai nhóm.
+
 Mỗi client có thư mục dữ liệu riêng, một tiến trình giữ khóa file để không có hai instance cùng ghi một pending store. Trước gửi, ghi canonical command và identity bằng atomic replace và flush xuống đĩa. Khi restart, đăng nhập lại cùng OwnerId và resolve các pending. Không cấp RequestId mới khi timeout, đổi endpoint hoặc nhận NOT_FOUND. NOT_FOUND từ primary READY chỉ là không có trong lịch sử đang được giữ; retry cùng RequestId là cách tiếp tục an toàn.
+
+FINAL chỉ công bố kết quả đã chốt. UI đọc mã nghiệp vụ để hiển thị OK_SOLD là đã bán, SEAT_BUSY là ghế đang được giữ. Với REJECTED/INVALID_COMMAND_FIELDS hoặc INVALID_RESERVATION_ID, SDK chuyển pending sang lịch sử từ chối bằng cùng atomic replace trước khi mở lại thao tác ghế. File pending v1 cũ được đọc với lịch sử từ chối rỗng. Lỗi hết phiên làm SDK bỏ kết nối và đăng nhập lại rồi tra cùng RequestId. REQUEST_CONFLICT được lưu thành cờ trong pending để khóa gửi lại và yêu cầu điều tra, kể cả sau restart. Các từ chối chưa phân loại giữ pending cùng lý do để tra lại.
+
+Trước giao dịch, CHECK_BACKUP chỉ được coi là sẵn sàng khi phản hồi xác thực có đúng authority hiện hành và LastAppliedIndex bằng StableIndex đang hỏi. Sau giao dịch, điều kiện công bố vẫn là ACK_APPLIED khớp sự kiện đã commit.
 
 SDK thử ba endpoint, xác thực server và chỉ gửi nghiệp vụ tới node báo PRIMARY_READY. Leader hint chỉ là gợi ý định tuyến. Bỏ response từ socket cũ khi đã chuyển endpoint/epoch và tra kết quả lại ở primary hiện hành. Cache chỉ để hiển thị “dữ liệu cũ”; không dùng để xác nhận bán thành công.
 
@@ -394,15 +409,25 @@ Mỗi record gồm commit SHA, DatasetId, epoch, IP/node, cấu hình timeout, m
 
 Đo latency từ một đồng hồ đơn điệu tại client; báo số mẫu, median/p95/max và điều kiện tải. Đo failover tách phát hiện, chờ người vận hành/fence, đối soát, activation và reconnect. Không lấy timestamp hai máy chưa đồng bộ trừ trực tiếp. Không biến số test dự kiến thành số test đã chạy.
 
+### 20.1 Kiểm thử hồi quy bổ sung khi rà kiến trúc
+
+- L01 peer S1 bị blackhole 5 giây, S2/S3 vẫn nhận heartbeat độc lập; mỗi peer tối đa một heartbeat đang chờ. Mất primary thật vẫn tạo ứng viên Bully và không tự mở quyền ghi.
+- L02 identity/payload lệch ghế, alias mâu thuẫn hoặc JSON trùng trường phải bị từ chối. Pending v1 bị sửa bytes không được tự gửi lại và file được giữ nguyên.
+- L03 cùng owner/RequestId nhưng khác command không nhận kết quả cũ. Kiểm tra cả Host/coordinator/SDK, metadata hash thiếu/sai và conflict sau restart.
+- L04 backup trở lại sau hơn ba lượt retry nền vẫn đối soát cùng event. Sai receipt, lỗi tạm, xung đột, freeze trong lúc đang đợi phản hồi và shutdown đều phải đúng gate.
+- L05 bộ kiểm tra lịch sử độc lập tìm thứ tự xử lý hợp lệ tôn trọng thứ tự gọi/trả từ một driver. Mười ghế, ba quầy, HOLD/CONFIRM/CANCEL, đọc và retry; phải từ chối lịch sử bị cố ý sửa thành đọc cũ. Phạm vi là lịch sử hữu hạn trong test, chưa là chứng minh mọi lịch thực thi hay record LAN thật.
+- L06 status giữ tương thích trường cũ, trả số liệu chẩn đoán mới và không dùng các bộ đếm thay điều kiện FINAL.
+
+L01-L06 bổ sung cho T01-T36. Kết quả local và thử LAN thật được ghi riêng trong docs/testing/LOCAL_INTEGRATION_EVIDENCE.md và TEST_MATRIX.md.
+
 ## 21 Phân công và các mốc tích hợp
 
 | Thành viên | Trách nhiệm | Điều kiện bàn giao |
 | --- | --- | --- |
-| TV1 | Schema, transaction Apply, oracle và rebuild projection | Chứng minh nguyên tử, FK/UNIQUE và SQL failure handling |
-| TV2 | Domain, coordinator, grant/release, dedup và snapshot đọc | T02-T10, T29; không nhận lệnh mới khi chưa Stable |
-| TV3 | Bully, authority gate, manifest/promotion và peer identity | T22-T27, T33; không tự mở quyền |
-| TV4 | Replication, replay, hash, peer framing và fault hooks | T11-T21, T28, T30-T31 |
-| TV5 | WinForms, SDK/pending/reconnect, tổng hợp demo | T17, T32-T35; mỗi chủ module tự cung cấp test/log phần mình |
+| Huy | Schema, transaction Apply, receiver, oracle và rebuild projection | Nguyên tử, FK/UNIQUE, SQL failure handling và receipt sau commit |
+| Gia Quân | Domain/Contracts, coordinator, dedup, snapshot và replication sender | T02-T12, T27-T29; công bố FINAL đúng sự kiện và mốc Stable |
+| Đức An | Bully, authority gate, manifest/recovery và peer identity | T18-T26, T30, T33; cách ly writer cũ và cấp quyền sau đối soát |
+| Văn Khoa | WinForms, SDK/pending/reconnect, framing TCP và kết nối client | T17, T31-T35; hiển thị trạng thái có thẩm quyền và giữ đúng RequestId |
 
 G0 chốt DTO/canonical bytes/schema và các quy tắc V12. G1 kiểm tra domain/SQL/coordinator một server bằng unit hoặc local integration; chưa gọi đó là PASS chịu lỗi. G2 có ít nhất primary+backup thật để nghiệm thu FINAL/dedup; chạy lại test đầu cuối. G3 đủ ba server để nghiệm thu crash/candidate stale/rejoin. G4 ghép Bully với fencing/manifest, lỗi TCP/SQL và client restart. G5 hoàn thiện số liệu, đối chiếu nội dung học và video demo.
 
@@ -417,6 +442,17 @@ Nguồn ưu tiên là [đề HTPT 26-27](<C:/Users/ADMIN/Downloads/Danh sach do 
 [GitHub Phunguy65](https://github.com/Phunguy65/train-ticket-booking-system/blob/main/DEVELOPMENT.vi.md) dùng tham khảo tổ chức C#/TCP/WinForms/SQL, không làm bằng chứng ba bản sao. [GitHub ohbriansung](https://github.com/ohbriansung/Distributed_Event_Purchase_System) gợi ý Bully, UUID và test, không kế thừa tuyên bố chịu N-1 lỗi. [RailSync Bologna](https://apice.unibo.it/bin/view/Courseproject/RailSync) gợi ý acceptance test; không đưa Redis/Mongo/microservice sang bản cơ sở.
 
 [Báo cáo nhóm 19 trên Studocu](https://www.studocu.vn/vn/document/hoc-vien-cong-nghe-buu-chinh-vien-thong/quan-tri-ban-hang-va-phan-phoi-san-pham/nhom-19-bao-cao-he-thong-phan-tan/43794360) có tên thầy Bảo nhưng thuộc đồng bộ thời gian; chỉ học cách trình bày và phân tích. Không lấy báo cáo sinh viên làm CLO hoặc xác nhận được giảng viên chấp thuận. Phạm vi tham khảo GitHub/Studocu là tài liệu công khai, chưa build/test độc lập source của các repo.
+
+Các nguồn thực tiễn được áp dụng vào phần hỗ trợ giao thức
+
+- [AWS idempotent APIs](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/) và [Stripe idempotency](https://docs.stripe.com/api/idempotent_requests) hỗ trợ ràng buộc caller/ID/nội dung và kết quả khi retry. Đồ án giữ thời hạn lưu log theo dataset, không sao chép chính sách xóa key sau 24 giờ của một dịch vụ khác.
+- [Microsoft Transactional Outbox](https://learn.microsoft.com/en-us/azure/architecture/databases/guide/transactional-out-box-cosmos) hỗ trợ nguyên tắc ghi nghiệp vụ cùng sự kiện cần gửi. OperationLog và RequestResults hiện có thực hiện phần lưu transaction; không thêm broker hoặc thay điều kiện hai bản bền vững bằng cơ chế eventual delivery.
+- [AWS retry/backoff](https://d1.awsstatic.com/builderslibrary/pdfs/timeouts-retries-and-backoff-with-jitter.pdf) hỗ trợ giới hạn retry của caller và tốc độ đối soát nền. [etcd tuning](https://etcd.io/docs/v3.6/tuning/) hỗ trợ đo độ trễ và tách các timeout, không chuyển quy tắc Raft thành định lý Bully.
+- [Google Chubby mục 2.4](https://storage.googleapis.com/gweb-research2023-media/pubtools/4444.pdf) giải thích quyền được kiểm tra tại nơi thực thi. Thiết kế này vẫn yêu cầu fence vật lý do người vận hành tin cậy xác nhận khi promotion.
+- [Herlihy và Wing 1990](https://cs.brown.edu/people/mph/HerlihyW90/p463-herlihy.pdf) và [Maelstrom](https://github.com/jepsen-io/maelstrom) hỗ trợ phương pháp kiểm tra lịch sử và gây lỗi. Bộ kiểm tra nhỏ nằm trong test của đồ án, không thay giao thức TCP bằng giao thức của Maelstrom.
+- [Google SRE Monitoring](https://sre.google/sre-book/monitoring-distributed-systems/) hỗ trợ quan sát độ trễ/lưu lượng/lỗi/hàng đợi. Các số liệu là hỗ trợ vận hành và kiểm chứng ND10/ND12/ND14.
+
+Các điều chỉnh này bám ND2 định danh và truyền thông, ND7 bầu chọn, ND10 tiến trình/luồng, ND11 giao tác, ND12 chịu lỗi/phục hồi và ND14 nhân bản. Ba cơ chế trọng tâm của đồ án vẫn giữ nguyên. Không tự đặt mã CLO hoặc suy ra điểm số từ nguồn bên ngoài.
 
 ## 23 Bảng khóa quyết định để tránh code lệch
 

@@ -9,6 +9,11 @@ if (args is ["--json-files"])
     return 0;
 }
 var server = Environment.GetEnvironmentVariable("DE6_TEST_SQL_SERVER") ?? @"lpc:.\SQLEXPRESS";
+if (args is ["--coordinator"])
+{
+    await CoordinatorSqlCase.Run(server);
+    return 0;
+}
 if (args is ["--business-failures"])
 {
     await BusinessFailureSqlCases.Run(server);

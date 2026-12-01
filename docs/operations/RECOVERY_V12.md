@@ -76,7 +76,7 @@ Catch-up có kiểm soát dùng chứng thư admin, với source là primary hi�
 
 ```powershell
 # Điền SourceNodeId đúng primary đang được chấp nhận; ví dụ S3 -> S2.
-./scripts/catch-up.ps1 -SourceNodeId 3 -TargetNodeId 2 -RequestPath data/catch-up-s3-s2-run1.json
+./scripts/catch-up.ps1 -SourceNodeId 3 -TargetNodeId 2 -RequestPath data/catch-up-s3-s2-run1.json -Configuration Release
 ```
 
 Script in đường dẫn request trước khi chạy. Nếu bị ngắt, chạy lại đúng lệnh/RequestPath để tiếp tục cùng RunId. Sau khi run hoàn tất và có lịch sử mới, chọn RequestPath mới. Không tạo run mới để bỏ qua manifest dở dang. CatchUp dùng cùng cơ chế Rejoin: freeze, so sánh prefix, replay, audit, stage/readback/complete/activate. Nó không tự promote và không tự archive nhánh phân kỳ. Không cần dừng/cô lập writer cũ khi chỉ catch-up theo authority hiện hành; promotion vẫn cần fence như trên.
@@ -87,8 +87,27 @@ Cần dùng Host, operator và client cùng bản build mới vì hợp đồng 
 
 ## Kết quả từ chối, conflict và follower lag
 
+Catch-up mặc định dùng bản Release. Script kiểm tra DLL trước khi hỏi mật khẩu hoặc tạo request. Có thể truyền -Configuration Debug khi chủ động dùng bản Debug.
+
+Khi dừng host sau khi Apply có thể đã commit, quầy giữ kết quả UNKNOWN cùng RequestId. Recovery đối soát lịch sử rồi quầy GET_RESULT hoặc retry đúng lệnh. Các lệnh còn trong hàng đợi chưa gọi Apply trả CLUSTER_NOT_READY.
+
+Quầy lưu bền vững hai lỗi kiểm tra đầu vào INVALID_COMMAND_FIELDS và INVALID_RESERVATION_ID vào lịch sử từ chối trước khi bỏ pending. Lỗi hết phiên tạo kết nối mới và đăng nhập lại. REQUEST_CONFLICT được đánh dấu bền vững trong pending để khóa gửi lại cho đến khi điều tra xong. Các lỗi chưa phân loại tiếp tục giữ pending để tra lại. Từ chối được lưu riêng với kết quả nghiệp vụ FINAL.
+
 Các mã RESERVATION_NOT_FOUND, NOT_OWNER, RESERVATION_SEAT_MISMATCH, RESERVATION_CANCELLED và TICKET_NOT_CANCELLABLE có reservationId/ticketId null trong BusinessResult. Chúng là NO_CHANGE được lưu và nhân bản như lệnh thành công; không đóng gate. OK_CANCELLED/ALREADY_CANCELLED giữ reservationId; OK_SOLD/ALREADY_CONFIRMED giữ cả reservationId và ticketId.
 
 Nếu một backup xác thực trả CONFLICT/PrefixConflict hoặc InvariantViolation, primary giữ event local để điều tra, đóng gate và không công bố FINAL kể cả backup còn lại ACK. Quy tắc áp dụng cả lần gửi đầu và reconciliation. GAP hoặc mất kết nối với một backup không tự được coi là xung đột lịch sử; vẫn có thể FINAL với ACK đúng từ backup còn lại.
 
 GET_CLUSTER_STATUS.followerLag là số entry chậm nhất trong hai backup, dựa trên các phản hồi CHECK_BACKUP xác thực cùng authority gần đây (dưới 5 giây). Nếu thiếu một mốc, peer mất kết nối, authority khác hoặc dữ liệu quá hạn, giá trị là null; UI hiển thị `lag ?`. Backup và node không phục vụ primary cũng trả null vì chưa đo vị trí primary. Đây là telemetry của mốc đã quan sát, không thay hash/digest/oracle hay chứng nhận mọi bản sao vẫn sống. SDK chấp nhận null và dùng gate/authority để định tuyến; cần cập nhật Host và client cùng bản build.
+
+
+## Đối soát nền và tương thích command sau đợt rà kiến trúc
+
+Khi primary đã Apply nhưng chưa có ACK đúng, client nhận UNKNOWN và cụm đóng nghiệp vụ. Một worker tiếp tục gửi đúng event với backoff 1/2/4/8/15 giây, jitter tối đa 250 ms, timeout mỗi lượt replica 5 giây. Không chạy lại DecideAndApply, không bỏ event để nhận mutation khác. Khi có receipt hợp lệ trong cùng authority, gate công bố stable rồi quầy tra lại bằng RequestId/CommandHash ban đầu.
+
+Mạng phục hồi sau hơn ba lượt retry không buộc restart primary. Nếu có PREFIX_CONFLICT/InvariantViolation, lỗi không tạm thời hoặc gate bị freeze, cần theo quy trình phục hồi có kiểm soát ở trên. Phản hồi cũ không được ghi đè trạng thái freeze. Shutdown hủy timer; lần boot sau vẫn RECOVERING và cần đối soát log/manifest.
+
+GET_CLUSTER_STATUS bổ sung blockReason, queueDepth, replicationRetryCount và pendingReplication. Log đối soát có category, dataset/node/epoch/RequestId/EventId/LogIndex/attempt; không chứa mật khẩu hoặc session token. Bộ đếm retry reset khi khởi động lại tiến trình.
+
+SDK kiểm tra nội dung pending khớp identity/hash cả khi ghi mới và khi đọc file v1. File sai được giữ để điều tra. Không xóa pending hoặc sửa RequestId để bỏ qua lỗi. GET_RESULT gửi CommandHash, Host báo conflict khi ID thuộc command khác; SDK giữ pending nếu FINAL không có hash khớp. Nâng Host và SDK cùng bản build, giữ nguyên SQL/pending/chứng thư. Mutation reply cũ vẫn được hỗ trợ nếu không kèm hash, BusinessResult v1 không đổi.
+
+Heartbeat từng peer có vòng gửi riêng, tối đa một lời gọi đang chờ trên mỗi peer. Vòng phát hiện lỗi độc lập; khi một backup mất mạng, kiểm tra heartbeat giữa hai máy khỏe tiếp tục đều. Bully vẫn chỉ chọn ứng viên, không tự promote hoặc thay điều kiện cách ly writer cũ.

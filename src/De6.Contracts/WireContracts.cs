@@ -26,7 +26,12 @@ public sealed record ClientNodeStatus(
     bool SqlHealthy,
     long LocalAppliedIndex,
     long StableIndex,
-    long? FollowerLag);
+    long? FollowerLag)
+{
+    public string? BlockReason { get; init; }
+    public int? QueueDepth { get; init; }
+    public long? ReplicationRetryCount { get; init; }
+}
 
 public sealed record ClientEnvelope(
     int ProtocolVersion,

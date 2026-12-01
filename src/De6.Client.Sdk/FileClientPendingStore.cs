@@ -6,7 +6,7 @@ using De6.Contracts;
 
 namespace De6.Client.Sdk;
 
-public sealed class FileClientPendingStore : IClientPendingStore
+public sealed class FileClientPendingStore : IClientPendingStore, IClientRejectionStore
 {
     private const int StoreVersion = 1;
 
@@ -31,6 +31,7 @@ public sealed class FileClientPendingStore : IClientPendingStore
         public string OwnerId { get; set; } = "";
         public List<PendingEntry> Pending { get; set; } = [];
         public List<ResolvedEntry> Resolved { get; set; } = [];
+        public List<RejectedCommand> Rejected { get; set; } = [];
     }
 
     private sealed class PendingEntry
@@ -38,6 +39,7 @@ public sealed class FileClientPendingStore : IClientPendingStore
         public CommandIdentity Identity { get; set; } = default!;
         public string CanonicalCommandBase64 { get; set; } = "";
         public DateTime SavedUtc { get; set; }
+        public string? RejectionCode { get; set; }
     }
 
     private sealed class ResolvedEntry
@@ -135,6 +137,7 @@ public sealed class FileClientPendingStore : IClientPendingStore
         ArgumentNullException.ThrowIfNull(command);
 
         ValidateIdentity(command);
+        BookingCommandCodec.ValidateBoundPayload(command, canonicalCommand);
 
         if (canonicalCommand.IsEmpty)
             throw new ArgumentException(
@@ -156,6 +159,8 @@ public sealed class FileClientPendingStore : IClientPendingStore
 
             if (existing is not null)
             {
+                if (existing.RejectionCode == ResultCodes.RequestConflict)
+                    throw new InvalidOperationException("A conflicted RequestId requires investigation before resending.");
                 byte[] existingBytes =
                     Convert.FromBase64String(
                         existing.CanonicalCommandBase64);
@@ -174,7 +179,8 @@ public sealed class FileClientPendingStore : IClientPendingStore
             }
 
             bool alreadyResolved = document.Resolved
-                .Any(x => x.RequestId == command.RequestId);
+                .Any(x => x.RequestId == command.RequestId) ||
+                document.Rejected.Any(x => x.RequestId == command.RequestId);
 
             if (alreadyResolved)
                 throw new InvalidOperationException(
@@ -231,7 +237,7 @@ public sealed class FileClientPendingStore : IClientPendingStore
                 .Select(x => new PendingCommand(
                     x.Identity,
                     Convert.FromBase64String(x.CanonicalCommandBase64),
-                    x.SavedUtc))
+                    x.SavedUtc) { RejectionCode = x.RejectionCode })
                 .ToArray();
         }
         finally
@@ -312,6 +318,9 @@ public sealed class FileClientPendingStore : IClientPendingStore
                 throw new InvalidOperationException(
                     "RequestId does not exist in pending store.");
 
+            if (pending.RejectionCode == ResultCodes.RequestConflict)
+                throw new InvalidOperationException("A conflicted RequestId cannot be resolved automatically.");
+
             document.Resolved.Add(new ResolvedEntry
             {
                 RequestId = requestId,
@@ -330,6 +339,48 @@ public sealed class FileClientPendingStore : IClientPendingStore
         {
             _mutex.Release();
         }
+    }
+
+    public async ValueTask SaveRejectedAsync(Guid requestId, string errorCode, CancellationToken cancellationToken)
+    {
+        if (requestId == Guid.Empty) throw new ArgumentException("RequestId is required.", nameof(requestId));
+        if (!ClientReplyPayload.IsTerminalRejectionCode(errorCode) && errorCode != ResultCodes.RequestConflict)
+            throw new ArgumentException("Only validation errors or request conflicts can be recorded.", nameof(errorCode));
+        await _mutex.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ThrowIfDisposed();
+            var document = await LoadDocumentAsync(cancellationToken).ConfigureAwait(false);
+            var existing = document.Rejected.FirstOrDefault(entry => entry.RequestId == requestId);
+            if (existing is not null)
+            {
+                if (existing.ErrorCode != errorCode) throw new InvalidOperationException("Rejection has a different error code.");
+                return;
+            }
+            var pending = document.Pending.FirstOrDefault(entry => entry.Identity.RequestId == requestId)
+                ?? throw new InvalidOperationException("RequestId does not exist in pending store.");
+            if (errorCode == ResultCodes.RequestConflict) pending.RejectionCode = errorCode;
+            else
+            {
+                if (pending.RejectionCode == ResultCodes.RequestConflict)
+                    throw new InvalidOperationException("A request conflict requires investigation before closing pending.");
+                document.Rejected.Add(new(requestId, errorCode, DateTime.UtcNow));
+                document.Pending.Remove(pending);
+            }
+            await PersistDocumentAsync(document, cancellationToken).ConfigureAwait(false);
+        }
+        finally { _mutex.Release(); }
+    }
+
+    public async ValueTask<IReadOnlyList<RejectedCommand>> ReadRejectedAsync(CancellationToken cancellationToken)
+    {
+        await _mutex.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ThrowIfDisposed();
+            return (await LoadDocumentAsync(cancellationToken).ConfigureAwait(false)).Rejected.ToArray();
+        }
+        finally { _mutex.Release(); }
     }
 
     private void ValidateIdentity(CommandIdentity command)
@@ -419,6 +470,7 @@ public sealed class FileClientPendingStore : IClientPendingStore
 
         document.Pending ??= [];
         document.Resolved ??= [];
+        document.Rejected ??= [];
 
         if (document.Pending.Select(x => x.Identity?.RequestId).Distinct().Count() != document.Pending.Count)
             throw new InvalidDataException("Pending store contains duplicate RequestId values.");
@@ -426,8 +478,14 @@ public sealed class FileClientPendingStore : IClientPendingStore
         if (document.Resolved.Select(x => x.RequestId).Distinct().Count() != document.Resolved.Count)
             throw new InvalidDataException("Pending store contains duplicate resolved RequestId values.");
 
-        if (document.Pending.Any(x => document.Resolved.Any(y => y.RequestId == x.Identity.RequestId)))
+        if (document.Pending.Any(x => document.Resolved.Any(y => y.RequestId == x.Identity?.RequestId)))
             throw new InvalidDataException("A RequestId cannot be both pending and resolved.");
+
+        if (document.Rejected.Select(x => x.RequestId).Distinct().Count() != document.Rejected.Count ||
+            document.Rejected.Any(x => x.RequestId == Guid.Empty || !ClientReplyPayload.IsTerminalRejectionCode(x.ErrorCode) ||
+                document.Pending.Any(y => y.Identity?.RequestId == x.RequestId) ||
+                document.Resolved.Any(y => y.RequestId == x.RequestId)))
+            throw new InvalidDataException("Rejected entries must be valid and distinct from pending and resolved entries.");
 
         foreach (PendingEntry entry in document.Pending)
         {
@@ -440,6 +498,8 @@ public sealed class FileClientPendingStore : IClientPendingStore
             }
 
             ValidateIdentity(entry.Identity);
+            if (entry.RejectionCode is not null && entry.RejectionCode != ResultCodes.RequestConflict)
+                throw new InvalidDataException("Pending rejection code is invalid.");
 
             if (string.IsNullOrWhiteSpace(
                 entry.CanonicalCommandBase64))
@@ -448,8 +508,8 @@ public sealed class FileClientPendingStore : IClientPendingStore
                     "Canonical command is missing.");
             }
 
-            Convert.FromBase64String(
-                entry.CanonicalCommandBase64);
+            BookingCommandCodec.ValidateBoundPayload(entry.Identity,
+                Convert.FromBase64String(entry.CanonicalCommandBase64));
         }
 
         foreach (ResolvedEntry entry in document.Resolved)

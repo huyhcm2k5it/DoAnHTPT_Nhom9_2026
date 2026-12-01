@@ -118,19 +118,7 @@ public static class ReadModelCodec
 
     /// <summary>Canonical command bytes stored in the pending store and sent as the mutation payload (V12 fixture shape).</summary>
     public static byte[] WriteCanonicalCommand(CommandData command)
-    {
-        using MemoryStream stream = new();
-        using (Utf8JsonWriter writer = new(stream))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("action", CanonicalProtocol.ActionToString(command.Action));
-            writer.WriteNumber("tripId", command.TripId);
-            writer.WriteNumber("seatNo", command.SeatNo);
-            if (command.ReservationId is { } id) writer.WriteString("reservationId", id.ToString("N")); else writer.WriteNull("reservationId");
-            writer.WriteEndObject();
-        }
-        return stream.ToArray();
-    }
+        => BookingCommandCodec.Write(command);
 
     private static Guid? OptionalGuid(JsonElement item, string name) =>
         item.TryGetProperty(name, out JsonElement e) && e.ValueKind == JsonValueKind.String ? Guid.Parse(e.GetString()!) : null;
