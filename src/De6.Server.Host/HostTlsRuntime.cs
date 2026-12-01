@@ -215,7 +215,8 @@ internal static class HostTlsRuntime
                     }
                     catch (Exception ex) when (ex is Microsoft.Data.SqlClient.SqlException or InvalidDataException)
                     {
-                        Volatile.Write(ref sqlHealthy, 0);
+                        if (Interlocked.Exchange(ref sqlHealthy, 0) == 1)
+                            Console.Error.WriteLine($"S{options.NodeId} SQL health check failed ({ex.GetType().Name}). Serving gate closed.");
                         persistence.Control.Block("SQL_HEALTH_CHECK_FAILED");
                     }
                 }

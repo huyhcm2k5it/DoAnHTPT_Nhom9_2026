@@ -24,7 +24,7 @@
   "dataDirectory": "data/servers/s1",
   "sql": {
     "server": "lpc:.\\SQLEXPRESS",
-    "database": "de_6",
-    "connectTimeoutSeconds": 5
+    "database": "de6_S1",
+    "connectTimeoutSeconds": 20
   }
 }

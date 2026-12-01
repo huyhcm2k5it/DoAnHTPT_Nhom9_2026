@@ -12,7 +12,7 @@ Mọi lần chạy bằng `--demo` dùng **cụm giả lập (FAKE)**, không ch
 | Danh sách giữ ghế của chính quầy | `BookingController.MyReservations` |
 | Chỉ báo thành công khi nhận FINAL hợp lệ | `BookingController.ApplyOutcomeAsync` (chỉ `Final` đặt `Last`) |
 | Restart client, khôi phục pending, tra cùng RequestId | `BookingController.StartAsync` → `ReadPendingAsync` → `ResolveAsync` |
-| Mỗi quầy có config/login/pending riêng | `config/local/cN.json`, `LoginForm`, `data/clients/cN/` + khóa file |
+| Mỗi quầy có config/login/pending riêng | `config/lan/cN.json`, `LoginForm`, `data/clients/cN/` + khóa file |
 | Ghi trace và số liệu | `data/clients/cN/evidence/trace-*.log`, nút "Xuất số liệu" → `metrics-*.json` |
 
 Logic nằm ở `src/De6.Client.Sdk/Booking/` (build và test được ngoài Windows); WinForms chỉ vẽ. Cụm giả lập ở `src/De6.Client.Simulation/`.
@@ -21,13 +21,13 @@ Logic nằm ở `src/De6.Client.Sdk/Booking/` (build và test được ngoài Wi
 
 ```powershell
 ./scripts/start-client.ps1 -ClientId 1 -Check          # kiểm cấu hình
-./scripts/start-demo-clients.ps1                       # mở C1, C2, C3 trên cụm giả lập
-./scripts/start-client.ps1 -ClientId 2 -Demo           # mở riêng một quầy
+./scripts/start-client.ps1 -ClientId 1 -Configuration Release -NoBuild
+./scripts/start-client.ps1 -ClientId 2 -Configuration Release -NoBuild # trên máy S2
 ./scripts/test.ps1 -Configuration Release              # gồm bộ test K6 (De6.Client.K6.Tests)
 ```
 
-Demo login uses A/B/C and password `demo`. Demo pending is isolated in `data/demo-clients/cN`; use a new DatasetId when creating a new simulated history.
-Without `--demo`, the same LoginForm/MainForm connects through real TLS. Set `DE6_CLIENT_TLS_PINS` to the three server pins; see [recovery runbook](../operations/RECOVERY_V12.md).
+Các lệnh hiện dùng LAN. Đăng nhập tài khoản A/B/C với mật khẩu đã provision; chờ đủ ba IP, TLS và bootstrap theo config/lan/README.md trước khi kiểm thử.
+Cấu hình pin được script đọc từ config/lan/secrets-client-pins.json. Xem [hướng dẫn LAN](../../config/lan/README.md).
 
 ## Kịch bản demo
 
@@ -35,8 +35,8 @@ Without `--demo`, the same LoginForm/MainForm connects through real TLS. Set `DE
 | --- | --- | --- |
 | D1 | Cả ba quầy cùng chọn ghế 5 và bấm Giữ ghế | Một quầy nhận `OK_HELD`; hai quầy `SEAT_BUSY`. Ghế hiện HELD "của tôi" ở quầy thắng, HELD sọc ở quầy kia |
 | D2 | Quầy thắng bấm Xác nhận mua | `OK_SOLD`, ghế SOLD ở cả ba quầy sau lần làm mới kế tiếp |
-| D3 | Menu demo: "Rớt response lần sau", rồi Giữ ghế | SDK tự tra `GET_RESULT`, ra `OK_HELD`, cluster chỉ có một event |
-| D4 | Menu demo: "Rớt response + cắt mạng", rồi Giữ ghế | Nhãn cam UNKNOWN trên ghế, lệnh nằm trong bảng chờ, **không** có thông báo thành công. Bỏ chọn "Mất mạng" → tự tra → FINAL cùng RequestId |
+| D3 | Thử mất response trong môi trường kiểm thử có kiểm soát khi gửi Giữ ghế | SDK tra GET_RESULT với cùng RequestId; chỉ có một event |
+| D4 | Ngắt kết nối quầy trong lúc gửi, sau đó nối lại LAN và kiểm tra lệnh chờ | UNKNOWN giữ pending, tra cùng RequestId để nhận FINAL khi có kết quả |
 | D5 | Lặp D4, đóng quầy khi còn UNKNOWN, mở lại | Log "Khôi phục 1 lệnh pending", rồi FINAL cùng RequestId, không tạo event thứ hai |
 | D6 | Mở lần hai cùng quầy khi quầy đang chạy | Báo pending store đang được dùng (khóa file, T34) |
 
@@ -46,8 +46,8 @@ Without `--demo`, the same LoginForm/MainForm connects through real TLS. Set `DE
 | --- | --- | --- | --- | --- | --- |
 | D1 | — | — | — | — | CHƯA CHẠY |
 | D2 | — | — | — | — | CHƯA CHẠY |
-| D3 | — | — | — | — | CHƯA CHẠY |
-| D4 | — | — | — | — | CHƯA CHẠY |
+| D3 | Thử mất response trong môi trường kiểm thử có kiểm soát khi gửi Giữ ghế | SDK tra GET_RESULT với cùng RequestId; chỉ có một event |
+| D4 | Ngắt kết nối quầy trong lúc gửi, sau đó nối lại LAN và kiểm tra lệnh chờ | UNKNOWN giữ pending, tra cùng RequestId để nhận FINAL khi có kết quả |
 | D5 | — | — | — | — | CHƯA CHẠY |
 | D6 | — | — | — | — | CHƯA CHẠY |
 

@@ -74,7 +74,8 @@ internal sealed class HostElectionWorker : IElectionTransport
                     continue;
                 await Task.WhenAll(_peers.Select(peer => TrySendHeartbeatAsync(peer, local, authority, token)))
                     .ConfigureAwait(false);
-                if (local.Role != ServingRole.BackupReady || !_detector.GetSuspectedNodeIds().Contains(authority.LeaderId))
+                var suspected = _detector.GetSuspectedNodeIds();
+                if (local.Role != ServingRole.BackupReady || !suspected.Contains(authority.LeaderId))
                     continue;
 
                 var election = CurrentElection();
@@ -84,9 +85,10 @@ internal sealed class HostElectionWorker : IElectionTransport
                 bool higherReturned = state.Phase == ElectionPhase.Candidate && _peers.Any(id => id > local.NodeId && Eligible(id));
                 if (state.Phase == ElectionPhase.Idle || candidateLost || higherReturned)
                 {
+                    _phase = null;
                     try { await election.StartElectionAsync(token).ConfigureAwait(false); }
                     catch (InvalidOperationException) when (!Eligible(local.NodeId) ||
-                        _election.Snapshot.Phase != ElectionPhase.Idle) { }
+                        election.Snapshot.Phase is ElectionPhase.WaitingForAnswer or ElectionPhase.WaitingForCoordinator) { }
                 }
                 else if (state.Round is { } round && state.Phase is ElectionPhase.WaitingForAnswer or ElectionPhase.WaitingForCoordinator)
                 {

@@ -13,12 +13,35 @@ jobs:
       - name: Build and run executable smoke assertions
         shell: pwsh
         run: ./scripts/test.ps1 -Configuration Release
-      - name: Validate all local startup configurations
+      - name: Validate LAN startup configurations offline
         shell: pwsh
         run: |
-          foreach ($id in 1..3) {
-            & ./scripts/start-server.ps1 -NodeId $id -Check
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            & ./scripts/start-client.ps1 -ClientId $id -Check
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $temporary = Join-Path $env:RUNNER_TEMP ("de6-lan-check-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $temporary | Out-Null
+          try {
+            foreach ($id in 1..3) {
+              foreach ($kind in 's', 'c') {
+                $source = "config/lan/$kind$id.json"
+                $config = Get-Content -Raw -LiteralPath $source | ConvertFrom-Json
+                $nodes = if ($kind -eq 's') { $config.nodes } else { $config.servers }
+                foreach ($node in $nodes) {
+                  if ($node.nodeId -eq 3 -and [string]::IsNullOrWhiteSpace($node.host)) {
+                    # Documentation-only IP for offline validation; deployed files stay unchanged.
+                    $node.host = '192.0.2.3'
+                    Write-Host "$source has a pending S3 address; checking a completed temporary copy."
+                  }
+                }
+                $path = Join-Path $temporary "$kind$id.json"
+                $config | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $path -Encoding utf8
+                if ($kind -eq 's') {
+                  & ./scripts/start-server.ps1 -NodeId $id -ConfigPath $path -Check -Configuration Release -NoBuild
+                } else {
+                  & ./scripts/start-client.ps1 -ClientId $id -ConfigPath $path -Check -Configuration Release -NoBuild
+                }
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              }
+            }
+          } finally {
+            Get-ChildItem -LiteralPath $temporary -File | Remove-Item -Force
+            Remove-Item -LiteralPath $temporary
           }

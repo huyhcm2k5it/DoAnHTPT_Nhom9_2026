@@ -13,38 +13,24 @@ endpoint addresses. The peer port requires a certificate mapped to a remote node
 With this config, normal startup probes SQL and starts separate client and peer
 TLS listeners. `--check` and `--check-sql` remain read-only checks.
 
-### Initial local cluster
+### Cụm LAN trên ba máy
 
-Use three seeded databases from `config/local/s1.json` through `s3.json`, all at
-index zero, with distinct PFX files and one shared set of account records. From
-the repo root, prepare a manifest while the three Hosts are stopped:
-
-```powershell
-$run = [guid]::NewGuid().ToString('D')
-dotnet run --project src/De6.Server.Host -- --config config/local/s1.json --prepare-local-bootstrap $run
-```
-
-Record the RunId. In each of three terminals, set `DE6_HOST_TLS_CONFIG` to that
-node's TLS JSON and provision its PFX password through the environment. Start S1,
-S2, then S3, waiting for each TLS listener to open:
+Mỗi máy chạy một Host và database local tương ứng de6_S1/de6_S2/de6_S3.
+Script mặc định chọn config/lan/sN.json, đọc secrets-sN.json và mật khẩu PFX
+từ biến môi trường hoặc secrets-demo-settings.json cùng thư mục.
+Máy S1 đã chuẩn bị dữ liệu và TLS. S3 hiện thiếu IP nên cần hoàn tất membership
+và cấp lại TLS đồng bộ trước khi chạy cả cụm.
 
 ```powershell
-dotnet run --project src/De6.Server.Host --no-build -- --config config/local/s1.json --activate-local-bootstrap <run-id>
+# Máy S1; S2 và S3 dùng NodeId 2 và 3 trên máy tương ứng.
+./scripts/start-server.ps1 -NodeId 1 -Configuration Release -NoBuild
 ```
 
-Use the matching `s2.json` and `s3.json` for the other two commands. Every activation
-reads back the completed seed manifest from all three databases. S3 becomes the
-primary and S1/S2 are backups. Use the same RunId when resuming interrupted manifest
-preparation. Nonzero log indexes require a recovery workflow. The CLI bootstrap is
-limited to local loopback addresses. Hosts exchange authenticated heartbeats and
-run Bully when a backup suspects the current primary. Candidate selection does
-not grant serving rights. Operator fencing, promotion and rejoin after an
-existing history still require runtime recovery orchestration.
-
-On the client, set `DE6_CLIENT_TLS_PINS` to the path of a JSON map from all three
-NodeIds to their SHA-256 certificate fingerprints. Run `scripts/start-client.ps1`
-with ClientId 1, 2 or 3 and sign in as A, B or C respectively. Each client stores
-pending commands under its configured data directory.
+Host khởi động ở RECOVERING. Sau khi ba Host mở cổng TLS,
+người vận hành chạy --recover với request Bootstrap trên ba database seed.
+Quy trình đầy đủ và file cần chuyển cho từng máy nằm trong
+[config/lan/README.md](../../config/lan/README.md).
+Promotion/rejoin dùng [recovery runbook](../../docs/operations/RECOVERY_V12.md).
 
 Owner: Huy (tích hợp cả nhóm).
 

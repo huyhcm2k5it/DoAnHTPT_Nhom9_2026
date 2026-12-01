@@ -1,8 +1,8 @@
 ﻿param(
     [Parameter(Mandatory)][ValidateSet(1,2,3)][int] $SourceNodeId,
     [Parameter(Mandatory)][ValidateSet(1,2,3)][int] $TargetNodeId,
-    [string] $AdminConfigPath = 'data/tls/admin-bootstrap.json',
-    [string] $ConfigDirectory = 'config/local',
+    [string] $AdminConfigPath = 'data/tls-lan/admin-bootstrap.json',
+    [string] $ConfigDirectory = 'config/lan',
     [string] $RequestPath
 )
 . (Join-Path $PSScriptRoot 'common.ps1')

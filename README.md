@@ -41,7 +41,7 @@ Mở từng terminal riêng để quan sát tiến trình:
 .\scripts\start-client.ps1 -ClientId 3
 ```
 
-Server chờ đến khi dừng bằng Ctrl+C; UI vẫn là bộ khung chưa kết nối. Script không tự mở nhiều cửa sổ hay tự khởi động cả cụm.
+Chạy đúng lệnh NodeId/ClientId tương ứng trên từng máy. Script mặc định đọc config/lan và tự lấy file TLS secrets cùng thư mục. Khi đủ IP, TLS và SQL, khởi động ba Host rồi chạy recovery Bootstrap theo config/lan/README.md.
 
 ## Nếu PowerShell chặn file script
 
@@ -51,8 +51,8 @@ Không cần đổi chính sách bảo mật để kiểm tra bộ khung. Từ t
 dotnet restore DoAnHTPT_Nhom9_2026.sln --configfile scripts/nuget-template.config
 dotnet build DoAnHTPT_Nhom9_2026.sln --no-restore
 dotnet run --project tests/De6.Template.SmokeTests --no-restore
-dotnet run --project src/De6.Server.Host --no-restore -- --config config/local/s1.json --check
-dotnet run --project src/De6.Client.WinForms --no-restore -- --config config/local/c1.json --check
+dotnet run --project src/De6.Server.Host --no-restore -- --config config/lan/s1.json --check
+dotnet run --project src/De6.Client.WinForms --no-restore -- --config config/lan/c1.json --check
 ```
 
 ## Cấu trúc thư mục
@@ -77,8 +77,7 @@ DoAnHTPT_Nhom9_2026/
 │   └── fault-injection/         # Khu vực test điểm lỗi dự kiến
 ├── scripts/                     # Build, test, start-server, start-client
 ├── config/
-│   ├── local/                   # S1–S3 và C1–C3 trên một máy phát triển
-│   └── lan/                     # Mẫu cho demo nhiều máy, cần điền IP thực
+│   └── lan/                     # Ba máy LAN, mỗi máy một server và database
 ├── database/
 │   ├── schema/                  # Hợp đồng schema tương lai
 │   ├── migrations/              # Migration có phiên bản tương lai
@@ -98,14 +97,13 @@ DoAnHTPT_Nhom9_2026/
 
 Các thư mục module có hướng dẫn sở hữu; thư mục SQL/test dự kiến không đồng nghĩa đã có schema hoặc kiểm thử nghiệp vụ hoàn chỉnh. Tài liệu V11 giữ để tham khảo lịch sử; triển khai theo V12 và `APPEND_APPLY`, không ghép PREPARED/COMMITTED của V11.
 
-## Cấu hình local và LAN
+## Cấu hình LAN
 
 | Môi trường | Server | Client | Điều cần giữ |
 | --- | --- | --- | --- |
-| Local | `config/local/s1.json`–`s3.json`; loopback, client 9001/9002/9003, peer 9101/9102/9103 | `c1.json`–`c3.json`; owner A/B/C | DatasetId giống nhau, NodeId/endpoint và thư mục dữ liệu riêng |
 | LAN | `config/lan/`; ba IP máy thật, mỗi server client 9001 và peer 9100 | Danh sách ba endpoint theo IP thật | Sửa IP mẫu trước dùng; không dùng loopback để nối máy khác |
 
-Demo vật lý: M1=S1/SQL1, M2=S2/SQL2, M3=S3/SQL3, M4=C1/A, M5=C2/B và C3/C. Trên M5 chạy hai tiến trình client với cấu hình, phiên đăng nhập và thư mục pending riêng; không cho hai tiến trình ghi chung store. SQL chỉ nhận kết nối cục bộ từ server, client không giữ connection string SQL. Bộ khung chưa thực hiện khóa pending hay kết nối LAN/TLS; đó là hạng mục triển khai.
+Ba máy LAN chạy S1/de6_S1, S2/de6_S2 và S3/de6_S3. Mỗi máy có thể mở quầy C1/A, C2/B hoặc C3/C tương ứng. Host kết nối SQL trên cùng máy, còn client/peer dùng TLS qua LAN. Xem config/lan/README.md để cài đặt. IP S3 hiện còn trống, cần điền và hoàn tất TLS trước khi khởi động cụm.
 
 ## Thành viên và quy tắc tích hợp
 

@@ -9,9 +9,9 @@ Owner: Văn Khoa. Giao diện quầy K6, tông trắng và xanh da trời.
 
 ```powershell
 ./scripts/start-client.ps1 -ClientId 1 -Check
-./scripts/start-demo-clients.ps1        # ba quầy trên cụm giả lập (FAKE)
+./scripts/start-client.ps1 -ClientId 1 -Configuration Release -NoBuild
 ```
 
-`--demo` uses the simulated cluster. Real mode uses the same MainForm over TLS; set `DE6_CLIENT_TLS_PINS`. See [runbook](../../docs/operations/RECOVERY_V12.md).
+Script mặc định dùng config/lan và pin trong config/lan/secrets-client-pins.json. Trên ba máy, mở C1/A, C2/B và C3/C tương ứng sau khi cụm đã được kích hoạt. Xem [hướng dẫn LAN](../../config/lan/README.md).
 
 Đặc tả: [V12](../../docs/De6_Thiet_Ke_Trien_Khai_V12.md) mục 15–17; T02–T09, T17, T31, T34.

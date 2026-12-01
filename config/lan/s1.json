@@ -4,19 +4,19 @@
   "nodes": [
     {
       "nodeId": 1,
-      "host": "192.168.1.11",
+      "host": "10.251.58.106",
       "clientPort": 9001,
       "peerPort": 9100
     },
     {
       "nodeId": 2,
-      "host": "192.168.1.12",
+      "host": "10.251.59.176",
       "clientPort": 9001,
       "peerPort": 9100
     },
     {
       "nodeId": 3,
-      "host": "192.168.1.13",
+      "host": "",
       "clientPort": 9001,
       "peerPort": 9100
     }
@@ -24,7 +24,7 @@
   "dataDirectory": "data/servers/s1",
   "sql": {
     "server": "lpc:.\\SQLEXPRESS",
-    "database": "de_6",
-    "connectTimeoutSeconds": 5
+    "database": "de6_S1",
+    "connectTimeoutSeconds": 20
   }
 }

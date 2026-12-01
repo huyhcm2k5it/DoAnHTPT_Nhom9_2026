@@ -1,47 +1,25 @@
-# Chạy local và recovery V12
+# Chạy LAN và recovery V12
 
-Dùng .NET 10 và SQL Server local cho mỗi Host. Giao diện thật và `--demo` cùng dùng MainForm/K6; chỉ chế độ thật chứng minh đường đi qua Host/SQL. Script test mặc định chạy toàn bộ unit/contract/framing/TLS/K6. Thêm `-Sql` để chạy integration trên các DB tạm do test tự tạo.
+Ứng dụng dùng ba máy LAN, mỗi máy một Host và một SQL Server local.
+S1 dùng de6_S1, S2 dùng de6_S2, S3 dùng de6_S3.
+Các script khởi động mặc định chọn config/lan.
+Hướng dẫn cài đặt, seed, TLS, firewall, khởi động và bootstrap nằm trong
+[config/lan/README.md](../../config/lan/README.md).
 
-## Chuẩn bị local
+Hiện IP S3 đang để trống theo yêu cầu. Điền IP thật trong cả sáu config,
+hoàn tất chứng thư/pin và tạo database trên từng máy trước khi kích hoạt cụm.
+Công cụ SQL và seed chạy trên chính máy sở hữu database.
+Host trao đổi dữ liệu qua peer TLS và đọc/ghi SQL cục bộ.
 
-Từ thư mục repository:
-
-```powershell
-dotnet build
-# Chỉ tạo vào thư mục mới; công cụ hỏi password PFX và ba tài khoản A/B/C.
-dotnet run --file scripts/PrepareDe6Tls.cs -- data/tls
-```
-
-Công cụ tạo chứng thư ba node, chứng thư admin riêng, account PBKDF2, `client-pins.json`, `admin-bootstrap.json`. Thư mục này chứa private key; cấp mỗi máy server chỉ PFX của chính node và JSON tương ứng, máy client chỉ file pin. PFX admin giữ trên máy người vận hành. Khi chuyển máy phải sửa `certificatePath` và `adminCertificatePath` thành đường dẫn trên máy nhận. Không cần nhập password SQL: kết nối SQL dùng Windows Authentication trên từng máy Host.
-
-Đọc `sql.database` của `config/local/s1.json`, s2, s3 và khởi tạo từng DB theo đúng NodeId. Script init chỉ khởi tạo schema được nhận dạng, không xóa dữ liệu cũ:
+Sau khi cả ba Host mở listener, người vận hành cấp mật khẩu admin qua
+DE6_ADMIN_CERTIFICATE_PASSWORD rồi chạy request Bootstrap của bộ TLS hiện hành.
 
 ```powershell
-foreach ($node in 1..3) {
-    $cfg = Get-Content -Raw "config/local/s$node.json" | ConvertFrom-Json
-    ./scripts/init-huy-sql.ps1 -NodeId $node -Database $cfg.sql.database -SqlServer $cfg.sql.server
-    if ($LASTEXITCODE -ne 0) { throw "SQL init S$node failed" }
-}
+dotnet src/De6.Server.Host/bin/Release/net10.0/De6.Server.Host.dll --config config/lan/s1.json --recover data/tls-lan/admin-bootstrap.json
 ```
 
-Đặt password PFX trong biến môi trường của terminal đang chạy (không lưu vào file config): `DE6_TLS_CERTIFICATE_PASSWORD`, và trên máy vận hành `DE6_ADMIN_CERTIFICATE_PASSWORD`. Cả hai dùng password PFX đã nhập khi provision.
-
-```powershell
-./scripts/local-cluster.ps1 -Action Start
-# Ba Host mở listener trong RECOVERING, chưa nhận đặt vé.
-dotnet run --project src/De6.Server.Host --no-build -- --config config/local/s1.json --recover data/tls/admin-bootstrap.json
-$env:DE6_CLIENT_TLS_PINS = (Resolve-Path data/tls/client-pins.json).Path
-./scripts/start-client.ps1 -ClientId 1
-```
-
-Bootstrap chỉ dành cho ba DB seed chưa có authority. Khi đã có lịch sử, dùng recovery bên dưới; không dùng bootstrap để khôi phục dữ liệu đặt vé.
-
-```powershell
-./scripts/local-cluster.ps1 -Action Status
-./scripts/local-cluster.ps1 -Action Stop
-```
-
-Stop chỉ dừng PID do script ghi lại khi PID, thời điểm khởi động và command line đúng Host của repo. Log từng node nằm trong `data/local-run`. Script không dừng SQL Server hay tiến trình khác.
+Bootstrap dành cho ba database seed. Nếu bị gián đoạn, tiếp tục cùng request,
+RunId và checkpoint. Với lịch sử đã có, dùng các quy trình dưới đây.
 
 ## Promotion, rejoin và restart
 
@@ -86,7 +64,7 @@ dotnet run --file scripts/PrepareDe6Tls.cs -- data/tls-lan config/lan/s1.json
 
 Cấu hình `DE6_HOST_TLS_CONFIG` trên từng máy server và pin client trên từng máy quầy. Chứng thư sinh chứa SAN của các host trong membership; đổi IP/hostname thì provision và cập nhật pin đồng bộ. Mở các cổng client/peer tương ứng trên LAN theo chính sách máy nhóm. Chạy recovery từ một máy admin có thể kết nối peer port của các participant.
 
-Nghiệm thu cần ba Host/SQL trên ba máy và ba quầy trên hai máy còn lại. Ghi T01–T36 bằng trace/oracle/hash ở cùng K. Các test loopback ở một máy và fake cluster không thay cho bằng chứng LAN này.
+Nghiệm thu dùng ba Host/SQL trên ba máy LAN và một quầy trên mỗi máy. Ghi T01–T36 bằng trace/oracle/hash ở cùng K. Các test loopback ở một máy và fake cluster không thay cho bằng chứng LAN này.
 
 ## Sửa lỗi timeout, pending và dữ liệu lớn (29/11/2026)
 
