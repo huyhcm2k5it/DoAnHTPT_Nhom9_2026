@@ -111,3 +111,8 @@ GET_CLUSTER_STATUS bổ sung blockReason, queueDepth, replicationRetryCount và 
 SDK kiểm tra nội dung pending khớp identity/hash cả khi ghi mới và khi đọc file v1. File sai được giữ để điều tra. Không xóa pending hoặc sửa RequestId để bỏ qua lỗi. GET_RESULT gửi CommandHash, Host báo conflict khi ID thuộc command khác; SDK giữ pending nếu FINAL không có hash khớp. Nâng Host và SDK cùng bản build, giữ nguyên SQL/pending/chứng thư. Mutation reply cũ vẫn được hỗ trợ nếu không kèm hash, BusinessResult v1 không đổi.
 
 Heartbeat từng peer có vòng gửi riêng, tối đa một lời gọi đang chờ trên mỗi peer. Vòng phát hiện lỗi độc lập; khi một backup mất mạng, kiểm tra heartbeat giữa hai máy khỏe tiếp tục đều. Bully vẫn chỉ chọn ứng viên, không tự promote hoặc thay điều kiện cách ly writer cũ.
+
+
+## Rà soát đồng thời Freeze và phản hồi replication ngày 02/12/2026
+
+Khi xử lý lỗi vĩnh viễn hoặc conflict của event đang pending, kiểm tra event và kết thúc quyền đối soát là một thao tác nguyên tử trong Control. Nếu quản trị viên đã Freeze, thao tác đối soát cũ không ghi đè Maintenance hoặc xóa context phục hồi. Log replication_stale_reply cho biết phản hồi đã mất quyền thay đổi trạng thái. SQL event và điều kiện hai bản bền vững trước FINAL giữ nguyên. Đây là điều chỉnh đồng bộ tiến trình/luồng và phục hồi trong ND10/ND12, không thay quy trình Bully hoặc điều kiện fence.

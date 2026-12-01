@@ -150,6 +150,11 @@ internal static partial class Program
         public int ResumeCalls;
         internal readonly TaskCompletionSource Terminal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private PersistedEvent? _pending;
+        public bool TryBlockPendingReplication(PersistedEvent e)
+        {
+            if (!ReferenceEquals(Interlocked.CompareExchange(ref _pending, null, e), e)) return false;
+            CanServe = false; Terminal.TrySetResult(); return true;
+        }
         public void BlockUncertain() { CanServe=false; _pending=null; Terminal.TrySetResult(); }
         public bool TryPauseForReplication(PersistedEvent e) { CanServe=false; _pending=e; return true; }
         public bool IsPendingReplication(PersistedEvent e) => ReferenceEquals(_pending,e);

@@ -463,15 +463,15 @@ public sealed class CommandCoordinator : ICommandCoordinator
                 }
                 catch (Exception) when (!_cts.IsCancellationRequested)
                 {
-                    if (gate.IsPendingReplication(entry)) _authorityGate.BlockUncertain();
-                    TraceReplication("replication_fault", item, entry, attempt);
+                    bool blocked = gate.TryBlockPendingReplication(entry);
+                    TraceReplication(blocked ? "replication_fault" : "replication_stale_reply", item, entry, attempt);
                     return;
                 }
                 if (!gate.IsPendingReplication(entry)) return;
                 if (response.HasFatalRejection)
                 {
-                    _authorityGate.BlockUncertain();
-                    TraceReplication("replication_conflict", item, entry, attempt);
+                    bool blocked = gate.TryBlockPendingReplication(entry);
+                    TraceReplication(blocked ? "replication_conflict" : "replication_stale_reply", item, entry, attempt);
                     return;
                 }
                 if (response.MatchingReceipt is { } receipt && gate.TryResumeAfterReplication(entry, receipt))

@@ -139,7 +139,7 @@ Toàn bộ các yêu cầu thuộc phạm vi của Gia Quân được bao phủ 
   - **Smoke Tests**: `23/23 assertions passed` (Kiểm tra tính hợp lệ của cấu hình node, thư mục dữ liệu, endpoint và trạng thái boot `RECOVERING`).
   - **Domain Unit Tests**: **`85/85 tests PASSED`** (Tỷ lệ đạt 100%, 0 Warning, 0 Error).
 
-Record trên và bảng số lượng dưới đây là snapshot 85 ca trước đây. Record hiện hành nằm trong [bằng chứng tích hợp](../testing/LOCAL_INTEGRATION_EVIDENCE.md), gồm 174/174 ca Domain và các bộ SQL/TLS riêng. Không cộng số của hai snapshot để suy ra tổng test.
+Record trên và bảng số lượng dưới đây là snapshot 85 ca trước đây. Lượt 01/12 ghi 174/174 ca Domain và các bộ SQL/TLS riêng; các đợt rà soát mới hơn được ghi trong [bằng chứng tích hợp](../testing/LOCAL_INTEGRATION_EVIDENCE.md). Không cộng số của hai snapshot để suy ra tổng test.
 
 ### Bảng đối chiếu các nhóm kiểm thử trọng tâm của snapshot cũ:
 | Nhóm kiểm thử | Số lượng test | Nội dung kiểm chứng chính |

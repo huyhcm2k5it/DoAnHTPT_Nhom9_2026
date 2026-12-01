@@ -58,7 +58,7 @@ Mỗi test cần [record](TEST_RECORD_TEMPLATE.md), commit SHA, DatasetId, epoch
 
 ## Điều kiện chạy và kết luận
 
-Các hồi quy L01-L06 bổ sung theo V12 mục 20.1 được chạy local bằng executable harness. L01 kiểm tra blackhole peer và bầu ứng viên; L02 kiểm tra payload/pending v1; L03 kiểm tra GET_RESULT ràng buộc hash qua SDK/Host/coordinator; L04 kiểm tra đối soát quá giới hạn cũ, receipt sai, lỗi tạm, conflict, freeze và shutdown; L05 kiểm tra lịch sử nghiệp vụ hữu hạn với ba quầy; L06 kiểm tra metadata chẩn đoán qua wire. Record nằm trong LOCAL_INTEGRATION_EVIDENCE.md. PASS local của L01-L06 không đổi trạng thái nghiệm thu LAN của T01-T36.
+Các hồi quy L01-L06 bổ sung theo V12 mục 20.1 được chạy local bằng executable harness. L01 kiểm tra blackhole peer và bầu ứng viên; L02 kiểm tra payload/pending v1; L03 kiểm tra GET_RESULT ràng buộc hash qua SDK/Host/coordinator; L04 kiểm tra đối soát quá giới hạn cũ, receipt sai, lỗi tạm, conflict, freeze và shutdown; đợt 02/12 bổ sung lịch thực thi Freeze ngay giữa kiểm tra pending và xử lý conflict; L05 kiểm tra lịch sử nghiệp vụ hữu hạn với ba quầy; L06 kiểm tra metadata chẩn đoán qua wire. Record nằm trong LOCAL_INTEGRATION_EVIDENCE.md. PASS local của L01-L06 không đổi trạng thái nghiệm thu LAN của T01-T36.
 
 G1 có thể kiểm tra domain/SQL cục bộ nhưng không đủ nghiệm thu FINAL theo cấu hình ba bản sao. G2 cần primary+backup thật để kiểm tra durable result/ACK. G3–G4 cần đủ ba server, ba DB độc lập, client thật và fault hooks đúng mốc; mọi đợt lỗi bắt đầu từ ba bản đã đồng bộ. Một node chưa rejoin xong rồi thêm lỗi phải dừng theo T36.
 

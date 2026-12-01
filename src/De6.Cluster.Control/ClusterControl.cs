@@ -354,6 +354,20 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
         lock (_sync) return _role == ServingRole.BlockedUncertain && ReferenceEquals(_pendingReplication, entry);
     }
 
+    public bool TryBlockPendingReplication(PersistedEvent entry)
+    {
+        lock (_sync)
+        {
+            if (_role != ServingRole.BlockedUncertain || !ReferenceEquals(_pendingReplication, entry))
+                return false;
+            // Do not overwrite a subsequent Maintenance/recovery state. The SQL event remains.
+            _blockReason = "UNCERTAIN_OPERATION";
+            _pendingReplication = null;
+            _installedRecoveryContext = null;
+            return true;
+        }
+    }
+
     public bool TryResumeAfterReplication(PersistedEvent entry, AppliedReceipt receipt)
     {
         lock (_sync)

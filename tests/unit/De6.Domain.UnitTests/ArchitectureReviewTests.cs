@@ -236,6 +236,26 @@ internal static partial class Program
             AssertTrue(!clock.HasTimer);
         });
 
+        await RunTestAsync("Freeze between the pending check and conflict handling preserves maintenance", async () =>
+        {
+            var control = ReviewReadyControl(3); var sender = new ReviewReplicaSender(); var clock = new RetryStepClock();
+            await using var coordinator = new CommandCoordinator(Fixtures.SampleDatasetId, control, new ReviewStore(control), sender,
+                timeProvider: clock, diagnostic: _ => { });
+            AssertEqual(TransportStatus.Unknown, (await coordinator.SubmitAsync(
+                Fixtures.CreateHoldCommand(Fixtures.SampleDatasetId, Guid.NewGuid(), "A", 2), default)).Status);
+            // Force the legal interleaving after IsPendingReplication has returned true,
+            // before the coordinator acts on a fatal reply. The response itself is immutable.
+            sender.Override = _ => Task.FromResult(new ReplicationOutcome(null)
+            {
+                PeerResponses = new FreezeBeforeConflict(() => control.BeginMaintenanceAsync(1).GetAwaiter().GetResult())
+            });
+            await ReviewUntil(() => clock.HasTimer); clock.Step();
+            await ReviewUntil(() => coordinator.RuntimeStatus.PendingRequestId is null);
+            AssertEqual(ServingRole.Maintenance, control.Snapshot.Role);
+            AssertEqual(0L, control.Snapshot.StableIndex);
+            AssertTrue(!control.CanServe);
+        });
+
         await RunTestAsync("Shutdown cancels a paused reconciliation without requiring its retry timer to fire", async () =>
         {
             var control = ReviewReadyControl(3); var clock = new RetryStepClock();
@@ -381,6 +401,18 @@ internal static partial class Program
             public void Dispose() => Disposed = true;
             public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
         }
+    }
+
+    private sealed class FreezeBeforeConflict(Action freeze) : IReadOnlyList<PeerAppendResponse>
+    {
+        public int Count => 1;
+        public PeerAppendResponse this[int index] => index == 0 ? new(2, "PREFIX_CONFLICT", null) : throw new IndexOutOfRangeException();
+        public IEnumerator<PeerAppendResponse> GetEnumerator()
+        {
+            freeze();
+            yield return this[0];
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private sealed class ReviewConnections(Guid dataset, ICommandCoordinator coordinator) : IClientNodeConnectionFactory

@@ -29,6 +29,8 @@ public interface IPendingReplicationGate
 {
     bool TryPauseForReplication(PersistedEvent entry);
     bool IsPendingReplication(PersistedEvent entry);
+    // Check and terminal block must be one state transition, excluding freeze/activation.
+    bool TryBlockPendingReplication(PersistedEvent entry);
     bool TryResumeAfterReplication(PersistedEvent entry, AppliedReceipt receipt);
 }
 

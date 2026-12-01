@@ -1,5 +1,28 @@
 # Kết quả kiểm tra tích hợp local
 
+## Rà soát bổ sung ngày 02/12/2026
+
+Bản được rà lại có nền b3efc19 trên feature/huy-database, PR #13 vào develop. Đợt này kiểm tra thêm lịch thực thi đồng thời giữa Freeze và xử lý phản hồi lỗi của replication.
+
+Phản ví dụ đã tái hiện: sau khi IsPendingReplication trả true, Freeze chuyển Control sang Maintenance; nhánh conflict cũ vẫn gọi BlockUncertain và ghi đè Maintenance, đồng thời có thể xóa context phục hồi. Ca hồi quy có tên `Freeze between the pending check and conflict handling preserves maintenance`. Trước sửa, Domain đạt 174/175 và ca này báo Expected Maintenance, Actual BlockedUncertain. Đây là lỗi gián đoạn phục hồi, không phải bằng chứng bán trùng hoặc mất kết quả FINAL.
+
+Đã bổ sung TryBlockPendingReplication vào gate. ClusterControl kiểm vai trò và đúng event đang chờ, rồi kết thúc quyền đối soát trong cùng mutex với Freeze/activation. Nhánh conflict và lỗi không tạm thời của coordinator dùng thao tác này; phản hồi đã mất quyền chỉ ghi replication_stale_reply. Fake gate trong bộ test được cập nhật theo hợp đồng mới. Điều chỉnh thuộc ND10 đồng bộ tiến trình/luồng và ND12 phục hồi.
+
+| Phạm vi chạy lại sau sửa | Kết quả |
+| --- | --- |
+| Build toàn solution Release | PASS, 0 lỗi, 0 cảnh báo |
+| Toàn bộ 11 executable smoke/unit harness | PASS, mọi harness exit 0 |
+| Domain và các hồi quy mới | 175/175 PASS, bao gồm interleaving Freeze mới và 12 lịch sử nghiệp vụ hữu hạn |
+| SDK K3/K4/K5 và K6 | 9/9, 12/12, 9/9 và 30/30 PASS |
+| Control, TLS và TCP | 23/23, 4/4 và 30/30 PASS |
+| SQL integration chạy trọn lệnh không đối số | PASS, exit 0. Bao gồm Apply/dedup/oracle/replay/manifest/paging, mất bốn ACK, GET_RESULT có hash, lỗi nghiệp vụ, ba Host độc lập, promotion/fence, staging gián đoạn, catch-up/restart và remote bootstrap |
+| Host harness --sql | PASS, exit 0, Host/persistence failures bằng 0 |
+| Git diff whitespace | PASS |
+
+Log local có tiền tố .review/recheck-2026-12-02-. Full SQL nằm ở recheck-2026-12-02-full-sql.log, probe ở recheck-2026-12-02-host-sql.log, phản ví dụ trước sửa ở recheck-2026-12-02-before.log; các log De6.* ghi kết quả từng harness sau sửa. Các record 01/12 bên dưới được giữ nguyên như lịch sử. Lượt 02/12 đã hoàn tất SQL tổng trong một lần, thay vì chỉ ghép kết quả từ các chế độ chạy riêng.
+
+Chưa có record nghiệm thu T01-T36 trên ba máy LAN vật lý. Lịch sử kiểm thử hữu hạn không phải chứng minh mọi lịch thực thi. Tiếp tục dùng giả thiết một người vận hành tin cậy, fence writer cũ và đối soát hai survivor của V12.
+
 ## Hoàn thiện bốn điểm kiến trúc và kiểm chứng ngày 01/12/2026
 
 Nhánh kiểm tra là feature/huy-database, nền origin/develop baeb87d được fetch và xác nhận không lệch khi chuẩn bị PR. Phạm vi gồm cả các sửa shutdown/backup/pending đã rà trước đó và bốn điều chỉnh kiến trúc bên dưới. Đề bài 26-27, V12 và bài giảng thầy Bảo tiếp tục là căn cứ, giữ coordinator tập trung, Bully chọn ứng viên và primary-backup đồng bộ trên ba máy độc lập.
