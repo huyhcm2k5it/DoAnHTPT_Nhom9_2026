@@ -11,7 +11,7 @@ internal static class JsonFileCases
         Directory.CreateDirectory(directory);
         try
         {
-            var cluster = ConfigurationFile.ReadServer(Path.Combine(FindRoot(), "config", "local", "s1.json"));
+            var cluster = ConfigurationFile.ReadServer(Path.Combine(FindRoot(), "tests", "fixtures", "config", "s1.json"));
             foreach (var encoding in new Encoding[] { new UTF8Encoding(false), new UTF8Encoding(true), Encoding.Unicode })
             {
                 string file = Path.Combine(directory, "request.json");

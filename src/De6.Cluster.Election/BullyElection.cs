@@ -185,7 +185,16 @@ public sealed class BullyElection : IElectionObserver
         {
             var backoffMilliseconds = Random.Shared.Next(0, (int)MaximumRestartBackoff.TotalMilliseconds + 1);
             await Task.Delay(TimeSpan.FromMilliseconds(backoffMilliseconds), cancellationToken).ConfigureAwait(false);
-            await StartElectionAsync(cancellationToken).ConfigureAwait(false);
+            List<ElectionNotice> retryNotices = [];
+            ElectionSnapshot retrySnapshot;
+            lock (_sync)
+            {
+                // A valid peer message can start another round while this node backs off.
+                if (_snapshot.Phase != ElectionPhase.Idle || !_isEligible(_nodeId)) return;
+                retrySnapshot = BeginRoundLocked(retryNotices);
+            }
+            StateChanged?.Invoke(retrySnapshot);
+            await SendAllAsync(retryNotices, cancellationToken).ConfigureAwait(false);
         }
     }
 

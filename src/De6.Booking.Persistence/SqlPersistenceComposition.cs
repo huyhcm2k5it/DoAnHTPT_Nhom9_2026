@@ -16,7 +16,7 @@ public static class SqlPersistenceComposition
         {
             DataSource=sql.Server,InitialCatalog=sql.Database,IntegratedSecurity=true,
             Encrypt=true,TrustServerCertificate=true,ConnectTimeout=sql.ConnectTimeoutSeconds,
-            PersistSecurityInfo=false,ApplicationName="De6.Server.Host",Pooling=false
+            PersistSecurityInfo=false,ApplicationName="De6.Server.Host",Pooling=true
         };
         return new(connection.ConnectionString,options.DatasetId,options.NodeId);
     }

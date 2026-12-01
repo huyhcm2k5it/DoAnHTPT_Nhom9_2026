@@ -13,3 +13,4 @@ data/
 *.p12
 *.key
 config/**/secrets*.json
+config/**/.de6-s*.lock

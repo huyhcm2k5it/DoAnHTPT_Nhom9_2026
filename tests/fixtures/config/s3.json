@@ -1,5 +1,5 @@
 {
-  "nodeId": 2,
+  "nodeId": 3,
   "datasetId": "124a4f06-4ac1-4c12-8b27-202600000009",
   "nodes": [
     {
@@ -21,10 +21,10 @@
       "peerPort": 9103
     }
   ],
-  "dataDirectory": "data/servers/s2",
+  "dataDirectory": "data/servers/s3",
   "sql": {
     "server": "lpc:.\\SQLEXPRESS",
-    "database": "De6_S2",
-    "connectTimeoutSeconds": 5
+    "database": "De6_S3",
+    "connectTimeoutSeconds": 20
   }
 }

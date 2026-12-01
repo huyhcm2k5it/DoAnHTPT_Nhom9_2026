@@ -22,7 +22,7 @@ internal sealed class HostCases(string root)
     internal string Root => root;
     internal JsonObject Configuration(string? database = "de_6")
     {
-        var config = JsonNode.Parse(File.ReadAllText(Path.Combine(root,"config/local/s1.json")))!.AsObject();
+        var config = JsonNode.Parse(File.ReadAllText(Path.Combine(root,"tests/fixtures/config/s1.json")))!.AsObject();
         config.Remove("sql");
         if (database is not null)
             config["sql"] = new JsonObject { ["server"] = Environment.GetEnvironmentVariable("DE6_TEST_SQL_SERVER") ?? "lpc:.\\SQLEXPRESS", ["database"] = database, ["connectTimeoutSeconds"] = 2 };

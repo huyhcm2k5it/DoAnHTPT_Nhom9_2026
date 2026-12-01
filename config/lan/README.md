@@ -1,16 +1,133 @@
-# Five-machine LAN examples
+# Chạy và kiểm thử trên ba máy LAN
 
-These are samples, not detected machine addresses. Replace 192.168.1.11/12/13 consistently in all six JSON files with the three actual server IPs. Keep distinct NodeId 1/2/3; each IP uses client port 9001 and peer port 9100. Duplicate IP+port endpoints are rejected; identical port numbers on distinct IPs are valid. Literal IPs are required by the template validator.
+Mỗi máy chạy một Host, một SQL Server local và có thể mở một quầy WinForms.
 
-M1/M2/M3 run S1/S2/S3 respectively, each with its own future local SQL Server 2022 database. M4 runs C1/owner A. M5 runs C2/owner B and C3/owner C as separate processes and stores. Copy code/config, never private keys, SQL credentials, database files or serving rights between nodes.
+| Máy | Host | Database trên SQL local | Quầy | IP hiện tại |
+| --- | --- | --- | --- | --- |
+| Máy 1 | S1, NodeId 1 | de6_S1 | C1, tài khoản A | 10.251.58.106 |
+| Máy 2 | S2, NodeId 2 | de6_S2 | C2, tài khoản B | 10.251.59.176 |
+| Máy 3 | S3, NodeId 3 | de6_S3 | C3, tài khoản C | Chưa có, để trống |
 
-All files share DatasetId `124a4f06-4ac1-4c12-8b27-202600000009`. Do not generate a DatasetId per boot or silently reset an existing dataset. This sample is not permission to seed or activate SQL.
+Máy bạn được gán S1 tại 10.251.58.106. Máy thứ hai được gán S2 tại 10.251.59.176. IP S3 hiện để chuỗi rỗng trong cả sáu file JSON theo yêu cầu. Khi có máy 3, điền cùng một IP thật cho nodeId 3 trong cả sáu file. Validator sẽ từ chối chạy Host/client đến khi membership đủ ba IP hợp lệ. Có thể chuẩn bị SQL trên S1/S2 trước. Lệnh CheckSql và các bước TLS, khởi động Host, recovery, mở quầy thực hiện sau khi đã điền IP S3. Các máy phải kết nối tới nhau qua LAN. Mỗi Host nhận client trên TCP 9001 và peer/admin trên TCP 9100. SQL dùng shared memory trên chính máy Host qua lpc:.\SQLEXPRESS. Cả ba file server/client giữ chung DatasetId và membership.
 
-The start scripts select local configs. For LAN configuration validation, after `./scripts/build.ps1`, run from the repository root (substitute SDK path if dotnet is not on PATH):
+## 1. Chuẩn bị trên mỗi máy
+
+Cài .NET 10 SDK, SQL Server Express Database Engine với instance SQLEXPRESS, rồi bật dịch vụ SQL Server. SSMS dùng để xem database. Dùng cùng phiên bản mã nguồn trên cả ba máy. Chạy các lệnh dưới từ thư mục gốc dự án.
+
+Nếu dotnet chỉ có trong .tools/dotnet, thêm nó vào PATH của terminal trước.
 
 ```powershell
-dotnet ./src/De6.Server.Host/bin/Debug/net10.0/De6.Server.Host.dll --config ./config/lan/s1.json --check
-dotnet ./src/De6.Client.WinForms/bin/Debug/net10.0-windows/De6.Client.WinForms.dll --config ./config/lan/c1.json --check
+$env:Path = "$(Resolve-Path .tools/dotnet);$env:Path"
+./scripts/build.ps1 -Configuration Release
 ```
 
-Omit `--check` to wait in safe server bootstrap or display the disabled client UI. SQL/TLS/TCP/replication/authentication are NOT IMPLEMENTED. When implemented, provision trusted server certificates, peer certificates mapped to NodeId and A/B/C account password hashes outside source control; configure least-privilege firewall rules for reviewed endpoints, not public SQL access. Never add an always-true certificate validator.
+Khởi tạo đúng một database cho Host trên máy đó. Script đọc tên DB, SQL instance và DatasetId từ config.
+
+Máy 1 chạy
+
+```powershell
+./scripts/init-huy-sql.ps1 -NodeId 1 -ConfigPath config/lan/s1.json
+./scripts/start-server.ps1 -NodeId 1 -ConfigPath config/lan/s1.json -CheckSql -Configuration Release -NoBuild
+```
+
+Máy 2 chạy
+
+```powershell
+./scripts/init-huy-sql.ps1 -NodeId 2 -ConfigPath config/lan/s2.json
+./scripts/start-server.ps1 -NodeId 2 -ConfigPath config/lan/s2.json -CheckSql -Configuration Release -NoBuild
+```
+
+Máy 3 chạy
+
+```powershell
+./scripts/init-huy-sql.ps1 -NodeId 3 -ConfigPath config/lan/s3.json
+./scripts/start-server.ps1 -NodeId 3 -ConfigPath config/lan/s3.json -CheckSql -Configuration Release -NoBuild
+```
+
+DB mới có schema và seed 10 ghế, cùng DatasetId nhưng khác NodeId. SQL init kiểm tra trạng thái đã có và sẽ báo lỗi nếu sai node/dataset. Giữ dữ liệu và lịch sử khi đã phát sinh giao dịch. DB từ lần chạy trên một laptop có lịch sử riêng, cần chọn dữ liệu mới cho bài kiểm thử ba máy hoặc lập quy trình chuyển lịch sử.
+
+## 2. TLS và tài khoản
+
+Bộ TLS LAN đã cấp trên máy S1 nằm tại data/tls-lan. Chứng thư S1 có IP 10.251.58.106, chứng thư S2 có IP 10.251.59.176. Các tài khoản A/B/C dùng lại mật khẩu quầy của đợt cấu hình trước. Mật khẩu PFX được lưu trong file secrets-demo-settings.json đã bị Git bỏ qua. Chứng thư S3 hiện chỉ có danh tính và khóa, chưa có địa chỉ SAN. Khi có IP S3, tạo bộ TLS ở thư mục mới, rồi cập nhật chứng thư và toàn bộ pin đồng bộ trước khi chạy ba máy.
+
+Trên máy S1, config/lan/secrets-s1.json đã trỏ đến PFX của S1, secrets-client-pins.json đã gắn pin của cụm. Hai script khởi động tự tìm file secrets cùng thư mục với config được chọn. Sau khi điền IP S3 và cập nhật TLS, có thể dùng hai lệnh sau trong hai terminal
+
+```powershell
+./scripts/start-server.ps1 -NodeId 1 -ConfigPath config/lan/s1.json -Configuration Release -NoBuild
+./scripts/start-client.ps1 -ClientId 1 -ConfigPath config/lan/c1.json -Configuration Release -NoBuild
+```
+
+Host mở listener ở RECOVERING. Cần hoàn tất recovery của cả cụm để nhận giao dịch.
+
+Để cấu hình máy S2, chuyển riêng s2.pfx, tls-s2.json, client-pins.json từ data/tls-lan sang máy S2. Trên máy S2, sửa certificatePath trong JSON theo vị trí s2.pfx, lưu JSON thành config/lan/secrets-s2.json và pin thành config/lan/secrets-client-pins.json. Cung cấp mật khẩu PFX qua biến môi trường DE6_TLS_CERTIFICATE_PASSWORD trong terminal của S2, hoặc qua file config/lan/secrets-demo-settings.json có trường pfxPassword. Chạy Host với NodeId 2 và config/lan/s2.json. Máy S2 cần database de6_S2 local.
+
+Các file secrets và data/tls-lan được Git bỏ qua. Sử dụng kênh riêng để chuyển chứng thư và mật khẩu cho người vận hành máy S2.
+
+Sau khi điền IP thật, một người vận hành tạo bộ chứng thư dùng chung cho đợt thử. Công cụ hỏi mật khẩu PFX và mật khẩu từng tài khoản A/B/C.
+
+```powershell
+dotnet run --file scripts/PrepareDe6Tls.cs -- data/tls-lan-complete config/lan/s1.json
+```
+
+Phân phối các file vào data/tls-lan của máy nhận.
+
+- Máy 1 nhận s1.pfx, tls-s1.json và client-pins.json.
+- Máy 2 nhận s2.pfx, tls-s2.json và client-pins.json.
+- Máy 3 nhận s3.pfx, tls-s3.json và client-pins.json.
+- Máy người vận hành giữ thêm admin.pfx và admin-bootstrap.json.
+
+Sửa certificatePath trong tls-sN.json thành đường dẫn tuyệt đối đến PFX trên máy nhận. Sửa adminCertificatePath trong admin-bootstrap.json thành đường dẫn admin.pfx trên máy vận hành. Các file chứa private key, pin và tài khoản phải được phân phối qua kênh riêng. Đổi IP cần cấp lại chứng thư và cập nhật pin đồng bộ.
+
+Trên mỗi máy server, mở inbound TCP 9001 và 9100 trong Windows Firewall cho mạng Private, giới hạn remote address vào mạng LAN nhóm đang dùng. SQL chỉ kết nối local từ Host. Kiểm tra từ máy khác, ví dụ IP máy 1 đã điền đúng
+
+```powershell
+Test-NetConnection 10.251.58.106 -Port 9001
+Test-NetConnection 10.251.58.106 -Port 9100
+```
+
+Hai lệnh kiểm tra cổng thực hiện sau khi Host đã mở listener.
+
+## 3. Mỗi máy khởi động Host của mình
+
+Mở terminal riêng cho Host. Ví dụ máy 1, máy 2 và máy 3 thay $node bằng 2 và 3 tương ứng.
+
+```powershell
+$node = 1
+$secret = Read-Host 'Mật khẩu PFX' -AsSecureString
+$env:DE6_TLS_CERTIFICATE_PASSWORD = [System.Net.NetworkCredential]::new('', $secret).Password
+$env:DE6_HOST_TLS_CONFIG = (Resolve-Path "data/tls-lan/tls-s$node.json").Path
+./scripts/start-server.ps1 -NodeId $node -ConfigPath "config/lan/s$node.json" -Configuration Release -NoBuild
+```
+
+Host ban đầu hiển thị RECOVERING và mở listener TLS. Khi cả ba Host đang chạy, người vận hành mở terminal khác trên một trong ba máy. Ví dụ máy vận hành là máy 1
+
+```powershell
+$secret = Read-Host 'Mật khẩu PFX admin' -AsSecureString
+$env:DE6_ADMIN_CERTIFICATE_PASSWORD = [System.Net.NetworkCredential]::new('', $secret).Password
+dotnet src/De6.Server.Host/bin/Release/net10.0/De6.Server.Host.dll --config config/lan/s1.json --recover data/tls-lan/admin-bootstrap.json
+```
+
+Recovery Bootstrap audit ba DB seed rồi xác minh manifest, bật S1/S2 thành BackupReady và S3 thành PrimaryReady. Nếu thao tác bị ngắt, chạy lại cùng request, RunId và checkpoint. Dùng workflow recovery trong docs/operations/RECOVERY_V12.md để khôi phục cụm đã có lịch sử sau restart.
+
+## 4. Mỗi máy mở một quầy thật
+
+Máy 1 chạy ClientId 1, máy 2 chạy ClientId 2, máy 3 chạy ClientId 3. Ví dụ máy 1
+
+```powershell
+$env:DE6_CLIENT_TLS_PINS = (Resolve-Path data/tls-lan/client-pins.json).Path
+./scripts/start-client.ps1 -ClientId 1 -ConfigPath config/lan/c1.json -Configuration Release -NoBuild
+```
+
+Đăng nhập A/B/C bằng mật khẩu đã nhập lúc provision. C1 dùng A, C2 dùng B, C3 dùng C. Quầy sử dụng Host qua TLS. S1/S2/S3 nhân bản dữ liệu qua cổng peer.
+
+## 5. Checklist kiểm thử ba máy
+
+1. Trên từng máy, SSMS mở đúng database de6_S1, de6_S2 hoặc de6_S3. Kiểm tra dbo.NodeState có NodeId tương ứng và DatasetId chung.
+2. Cả ba quầy đăng nhập được và đọc cùng sơ đồ 10 ghế.
+3. Ba quầy cùng giữ một ghế. Có một kết quả OK_HELD, hai kết quả SEAT_BUSY.
+4. Quầy giữ ghế xác nhận để nhận vé. Cả ba quầy tải lại và thấy ghế SOLD.
+5. Giữ ghế khác rồi hủy. Cả ba quầy tải lại và thấy ghế AVAILABLE.
+6. Đối chiếu log, LastAppliedIndex, hash và digest ở cùng mốc K để kiểm dữ liệu các bản sao. Chờ replication hoàn tất hoặc catch-up theo runbook nếu có backup chậm.
+7. Khi thử mất primary, thực hiện fencing và recovery Promotion trong runbook. Bully chọn ứng viên, sau đó người vận hành xác minh và cấp quyền phục vụ qua recovery.
+
+Các kết quả test trên một laptop trước đây là bằng chứng cho môi trường đó. Ghi lại kết quả mới khi nhóm chạy thật trên đủ ba máy.

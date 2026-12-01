@@ -19,10 +19,12 @@ if (Directory.Exists(directory) || File.Exists(directory))
     return 2;
 }
 
-string[] hosts = args.Length == 2
+var nodeHosts = args.Length == 2
     ? JsonDocument.Parse(File.ReadAllBytes(args[1])).RootElement.GetProperty("nodes").EnumerateArray()
-        .Select(node => node.GetProperty("host").GetString()!).Distinct().ToArray()
-    : ["127.0.0.1"];
+        .ToDictionary(node => node.GetProperty("nodeId").GetInt32(), node => node.GetProperty("host").GetString() ?? "")
+    : new Dictionary<int, string> { [1] = "127.0.0.1", [2] = "127.0.0.1", [3] = "127.0.0.1" };
+if (!nodeHosts.Keys.Order().SequenceEqual(new[] { 1, 2, 3 }))
+    throw new InvalidDataException("TLS membership must contain nodes 1, 2 and 3.");
 var pfxPassword = Secret("DE6_PROVISION_PFX_PASSWORD", "PFX password");
 var accounts = new[] { "A", "B", "C" }.Select(owner =>
 {
@@ -37,12 +39,16 @@ var pins = new Dictionary<int, string>();
 for (var id = 1; id <= 3; id++)
 {
     using var key = RSA.Create(2048);
-    var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    var host = nodeHosts[id];
+    var request = new CertificateRequest($"CN=de6-s{id}", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
     var names = new SubjectAlternativeNameBuilder();
-    foreach (var host in hosts)
+    if (!string.IsNullOrWhiteSpace(host))
+    {
         if (IPAddress.TryParse(host, out var address)) names.AddIpAddress(address);
         else names.AddDnsName(host);
-    request.CertificateExtensions.Add(names.Build());
+        request.CertificateExtensions.Add(names.Build());
+    }
+    else Console.WriteLine($"S{id} has no address yet. Its certificate needs reissuing before LAN use; update all pins after reissuing.");
     using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(30));
     pins.Add(id, certificate.GetCertHashString(HashAlgorithmName.SHA256));
     using var file = File.Open(Path.Combine(directory, $"s{id}.pfx"), FileMode.CreateNew);

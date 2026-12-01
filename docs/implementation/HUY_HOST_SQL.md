@@ -20,21 +20,20 @@ Factory dùng Windows Authentication của account chạy Host, `Encrypt=true`, 
 
 | Profile | Node | SQL trên máy đang chạy node | Database |
 | --- | --- | --- | --- |
-| local | S1 | `.\SQLEXPRESS` | `de_6` |
-| local | S2 | `.\SQLEXPRESS` | `De6_S2` |
-| local | S3 | `.\SQLEXPRESS` | `De6_S3` |
-| lan | S1/S2/S3 | `.\SQLEXPRESS` trên từng máy tương ứng | `de_6` trên mỗi máy |
+| lan | S1 trên máy 1 | local trên máy 1 | de6_S1 |
+| lan | S2 trên máy 2 | local trên máy 2 | de6_S2 |
+| lan | S3 trên máy 3 | local trên máy 3 | de6_S3 |
 
-Profile local dùng ba DB riêng trên cùng laptop chỉ kiểm tra component. Profile LAN phải chạy từng node trên máy riêng; không chạy cả ba profile LAN trên một instance có chung `de_6` vì NodeId sẽ không khớp. Có thể bỏ hoàn toàn field sql khi chỉ cần template chưa gắn SQL. Client không có SQL settings.
+Profile LAN chạy mỗi node trên máy riêng cùng database de6_SN tương ứng. Hướng dẫn đầy đủ nằm tại config/lan/README.md.
 
 ## Lệnh và exit code
 
 Chạy tại repository root, dùng `dotnet` hoặc SDK đóng gói `& .\.tools\dotnet\dotnet.exe`:
 
 ```powershell
-dotnet run --project src/De6.Server.Host -c Release -- --config config/local/s1.json --check
-dotnet run --project src/De6.Server.Host -c Release -- --config config/local/s1.json --check-sql
-dotnet run --project src/De6.Server.Host -c Release -- --config config/local/s1.json
+dotnet run --project src/De6.Server.Host -c Release -- --config config/lan/s1.json --check
+dotnet run --project src/De6.Server.Host -c Release -- --config config/lan/s1.json --check-sql
+dotnet run --project src/De6.Server.Host -c Release -- --config config/lan/s1.json
 ```
 
 `--check` chỉ đọc/validate JSON, kể cả khi SQL chưa cài hoặc database chưa tồn tại. `--check-sql` cần cấu hình sql: probe thành công trả 0; lỗi SQL/identity/schema/durability/local boundary trả 1; thiếu cấu hình hoặc sai cú pháp/config trả 2. Ctrl+C trong khi probe trả 130. Normal startup có sql thì chạy cùng probe; lỗi thoát đóng, thành công vẫn chờ ở RECOVERING/ServingEnabled=false. Không có sql thì chỉ chờ template đóng.

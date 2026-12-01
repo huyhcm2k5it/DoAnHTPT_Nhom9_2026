@@ -15,7 +15,7 @@ try
             return Usage();
     }
     if(!values.TryGetValue("--database",out var database) ||
-        (database!="de_6" && !Regex.IsMatch(database,@"\ADe6_[A-Za-z0-9_]{1,59}\z",RegexOptions.CultureInvariant)))
+        (database!="de_6" && !Regex.IsMatch(database,@"\ADe6_[A-Za-z0-9_]{1,59}\z",RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)))
         throw new ArgumentException("Database must be de_6 or start with De6_ and contain only ASCII letters, digits and underscore (max 63 characters)");
     var server=values.GetValueOrDefault("--server",@"lpc:.\SQLEXPRESS");
     var computer=server.StartsWith("lpc:",StringComparison.OrdinalIgnoreCase)?server[4..]:server;
