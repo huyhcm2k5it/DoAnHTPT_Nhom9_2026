@@ -4,7 +4,9 @@ Mô phỏng bán vé một chuyến tàu 10 ghế theo [đặc tả V12](docs/De
 
 ## Trạng thái hiện tại
 
-Đây là bản cơ sở đang được bốn thành viên phát triển. Server kiểm tra cấu hình, có probe SQL chỉ đọc khi được cấu hình, và luôn báo `RECOVERING`, `ServingEnabled=false`; chưa lắng nghe như dịch vụ bán vé thực. WinForms có 10 ghế bị vô hiệu hóa và nhãn kết nối chưa triển khai. Nhánh `feature/huy-database` có Persistence H1–H6, oracle/rebuild, probe/composition SQL của Host và test SQL thật. Nhánh `feature/duc-an-election` bổ sung Control/gate, Bully state machine, heartbeat detector và ánh xạ certificate pin sang NodeId. Booking service, kết nối coordinator với SQL, TLS/TCP listener và vòng election qua mạng vẫn cần ghép. Không có kết quả FINAL giả. Các phép kiểm tra bootstrap không thay cho nghiệm thu T01–T36.
+Host đã ghép coordinator, transaction SQL, TCP/TLS cho quầy và peer, Bully chọn ứng viên và quy trình phục hồi bằng manifest. Quầy WinForms dùng SDK thật để đăng nhập, đọc mười ghế, HOLD/CONFIRM/CANCEL, lưu pending và tra kết quả. Mỗi Host khởi động ở RECOVERING với quyền phục vụ đóng; cần bootstrap/phục hồi đúng quy trình trước khi bán. FINAL yêu cầu primary và ít nhất một backup lưu bền vững cùng event/result. Bully không tự cấp quyền ghi.
+
+Hướng dẫn vận hành hiện hành nằm trong [Recovery V12](docs/operations/RECOVERY_V12.md). Kết quả build, unit, SQL, TLS và ba tiến trình Host trên một máy được ghi riêng trong [bằng chứng local](docs/testing/LOCAL_INTEGRATION_EVIDENCE.md). Nghiệm thu ba máy LAN thật vẫn cần record [T01–T36](docs/testing/TEST_MATRIX.md).
 
 Đích triển khai là ba server có ba SQL Server 2022 độc lập và ba quầy A/B/C. Máy kiểm thử Persistence hiện là SQL Server 2025 Express, chưa xác nhận riêng trên engine 2022; build và chạy kiểm tra bộ khung hiện tại không cần cơ sở dữ liệu.
 
@@ -131,10 +133,20 @@ Mỗi module chỉ hoàn tất khi build được, hợp đồng V12 thống nh�
 
 ## Báo cáo lý thuyết gắn với code
 
-Mỗi người tự hoàn thiện phần sách và code/test của mình trong các file dưới đây; đây là khung, chưa phải nội dung đã hoàn tất.
+Các phần lý thuyết và phụ lục tích hợp theo ND2/ND7/ND10/ND11/ND12/ND14 nằm trong các file dưới đây. Mỗi thành viên cần phân biệt nội dung khung còn phải hoàn thiện với record thực nghiệm đã chạy trong bằng chứng local.
 
 - Huy: [file báo cáo riêng](docs/report/01_huy_giao_tac.md).
 - Gia Quân: [file báo cáo riêng](docs/report/02_gia_quan_loai_tru.md).
 - Đức An: [file báo cáo riêng](docs/report/03_duc_an_bully.md).
 - Huy, Gia Quân và Đức An: [khung báo cáo primary-backup và phục hồi](docs/report/04_primary_backup_phuc_hoi.md).
 - Văn Khoa: [file báo cáo riêng](docs/report/05_van_khoa_truyen_thong.md).
+
+
+## Hoàn thiện độ tin cậy V12 ngày 01/12/2026
+
+- Heartbeat từng peer chạy độc lập với vòng phát hiện lỗi. Peer mất mạng không chặn peer khỏe; vẫn giữ điều kiện fence/đối soát khi chuyển primary.
+- BookingCommandCodec dùng chung giữa Contracts, Host và pending SDK. Identity/hash phải khớp payload cả khi lưu mới và mở lại pending v1.
+- GET_RESULT gửi CommandHash, FINAL lookup phải kèm hash khớp. ID dùng lại với command khác báo REQUEST_CONFLICT và giữ pending để điều tra. Nâng Host/SDK cùng build; BusinessResult v1 và dữ liệu SQL giữ nguyên.
+- Sau UNKNOWN, một worker đối soát đúng event với backoff có trần và jitter. Receipt sai không mở gate, conflict/freeze/đổi authority dừng quyền đối soát cũ. Log và status có số liệu hàng đợi/đối soát.
+
+Bộ hồi quy L01–L06 và kiểm tra lịch sử nghiệp vụ hữu hạn bổ sung cho ma trận LAN. Xem [V12 mục 20.1](docs/De6_Thiet_Ke_Trien_Khai_V12.md#201-kiểm-thử-hồi-quy-bổ-sung-khi-rà-kiến-trúc) và [record chạy thực](docs/testing/LOCAL_INTEGRATION_EVIDENCE.md). Các điều chỉnh hỗ trợ định danh, tiến trình/luồng, giao tác, chịu lỗi và nhân bản trong môn; ba cơ chế trọng tâm giữ nguyên.

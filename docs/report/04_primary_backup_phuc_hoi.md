@@ -18,7 +18,7 @@ Bully chọn ứng viên theo ID. Sau khi xác minh primary cũ đã bị cách 
 
 Khi cả hai node đã khớp đến K, `RecoveryManifestCoordinator` ghi và đọc lại cùng manifest trên cả hai trước khi cấp quyền kích hoạt. Nếu lần ghi thứ hai lỗi, thử lại bằng chính RunId và nội dung cũ. Nếu chỉ còn một participant, hoặc hash hay digest lệch tại cùng index, giữ cổng đóng. Node quay lại với đuôi xung đột cần archive và kế hoạch repair trước khi admit. Các trường hợp trên tương ứng T18, T20–T26 và T28. Xem [trace và giới hạn kiểm chứng của phần Đức An](03_duc_an_bully.md).
 
-## Trace cần hoàn thiện
+## Trace cần ghi khi nghiệm thu LAN thật
 
 Ghi một trace bình thường từ Apply primary đến backup ACK và FINAL. Ghi riêng tình huống backup commit nhưng ACK mất, retry cùng event, duplicate không Apply lần hai rồi ACK lại. Kèm tên test, commit SHA, log đã loại bí mật, SQL oracle/HeadHash/digest và giới hạn của môi trường chạy.
 
@@ -36,3 +36,8 @@ Ghi một trace bình thường từ Apply primary đến backup ACK và FINAL. 
 - Bài giảng PTIT ND14 về replication và ND12 về phục hồi.
 - [Thiết kế triển khai V12](../De6_Thiet_Ke_Trien_Khai_V12.md), mục 10–14, 20–23.
 - [Ma trận kiểm thử](../testing/TEST_MATRIX.md) và [mẫu record](../testing/TEST_RECORD_TEMPLATE.md).
+
+
+## Phụ lục tích hợp ngày 01/12/2026
+
+Một lệnh có cùng identity, bytes event và kết quả trong suốt các lượt đối soát. Worker nền tiếp tục sau giới hạn ba retry cũ nhưng có backoff và chỉ hoạt động trong quyền pending hiện hành. Khi receipt khớp mới mở gate; mọi phản hồi sau freeze đều mất quyền thay đổi trạng thái phục hồi. Trace replication_pending/retry/resumed/conflict/fault có dataset/node/epoch/request/event/index. Bản thử SQL kiểm bốn lần mất ACK và bản thử SDK/Host kiểm hash lookup. Các record local và giới hạn LAN được ghi trong LOCAL_INTEGRATION_EVIDENCE.md.

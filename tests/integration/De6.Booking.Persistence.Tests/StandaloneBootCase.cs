@@ -38,6 +38,8 @@ internal static class StandaloneBootCase
         var pfxPassword = Guid.NewGuid().ToString("N");
         var password = Guid.NewGuid().ToString("N");
         var pendingPath = work.CreateSubdirectory("counter-a");
+        var elapsed = Stopwatch.StartNew();
+        Exception? originalFailure = null;
         try
         {
             foreach (var node in endpoints)
@@ -358,33 +360,57 @@ internal static class StandaloneBootCase
                 throw new InvalidOperationException($"S{id} exited before serving. {await errors}");
             }
         }
+        catch (Exception error)
+        {
+            originalFailure = error;
+            Console.Error.WriteLine($"Standalone scenario failed after {elapsed.Elapsed.TotalSeconds:F1}s: {error}");
+            throw;
+        }
         finally
         {
-            foreach (var process in running)
+            try
             {
-                try
+                foreach (var process in running)
                 {
-                    if (!process.HasExited) process.Kill(entireProcessTree: true);
-                    await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                    try
+                    {
+                        if (!process.HasExited) process.Kill(entireProcessTree: true);
+                        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                    }
+                    finally { process.Dispose(); }
                 }
-                finally { process.Dispose(); }
+                foreach (var file in work.EnumerateFiles()) await DeleteTestFileAsync(file);
+                var datasetDirectory = new DirectoryInfo(Path.Combine(pendingPath.FullName, dataset.ToString("N")));
+                var ownerDirectory = new DirectoryInfo(Path.Combine(datasetDirectory.FullName, Convert.ToHexString(SHA256.HashData("A"u8))));
+                if (ownerDirectory.Exists)
+                {
+                    foreach (var file in ownerDirectory.EnumerateFiles()) await DeleteTestFileAsync(file);
+                    ownerDirectory.Delete();
+                }
+                if (datasetDirectory.Exists) datasetDirectory.Delete();
+                var k6Path = Path.Combine(work.FullName, "k6");
+                if (!Path.GetFullPath(k6Path).StartsWith(work.FullName + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Test cleanup escaped its own temporary directory.");
+                if (Directory.Exists(k6Path)) Directory.Delete(k6Path, recursive: true);
+                foreach (var file in pendingPath.EnumerateFiles()) await DeleteTestFileAsync(file);
+                pendingPath.Delete();
+                work.Delete();
             }
-            foreach (var file in work.EnumerateFiles()) file.Delete();
-            var datasetDirectory = new DirectoryInfo(Path.Combine(pendingPath.FullName, dataset.ToString("N")));
-            var ownerDirectory = new DirectoryInfo(Path.Combine(datasetDirectory.FullName, Convert.ToHexString(SHA256.HashData("A"u8))));
-            if (ownerDirectory.Exists)
+            catch (Exception cleanupError) when (originalFailure is not null)
             {
-                foreach (var file in ownerDirectory.EnumerateFiles()) file.Delete();
-                ownerDirectory.Delete();
+                Console.Error.WriteLine($"Standalone cleanup also failed; preserving the original scenario failure: {cleanupError.Message}");
             }
-            if (datasetDirectory.Exists) datasetDirectory.Delete();
-            var k6Path = Path.Combine(work.FullName, "k6");
-            if (!Path.GetFullPath(k6Path).StartsWith(work.FullName + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Test cleanup escaped its own temporary directory.");
-            if (Directory.Exists(k6Path)) Directory.Delete(k6Path, recursive: true);
-            foreach (var file in pendingPath.EnumerateFiles()) file.Delete();
-            pendingPath.Delete();
-            work.Delete();
+        }
+
+        async Task DeleteTestFileAsync(FileInfo file)
+        {
+            if (!Path.GetFullPath(file.FullName).StartsWith(work.FullName + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Test cleanup escaped its temporary directory.");
+            for (int attempt = 0; ; attempt++)
+            {
+                try { file.Delete(); return; }
+                catch (IOException) when (attempt < 19) { await Task.Delay(100); }
+            }
         }
 
         Task WriteAsync<T>(string file, T value, CancellationToken cancellation) =>
@@ -393,7 +419,9 @@ internal static class StandaloneBootCase
 
         Process Start(int id, string action)
         {
-            var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, RedirectStandardOutput = true,
+            var dotnet = Path.GetFullPath(Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(),
+                "../../..", OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));
+            var start = new ProcessStartInfo(dotnet) { UseShellExecute = false, RedirectStandardOutput = true,
                 RedirectStandardError = true, CreateNoWindow = true, WorkingDirectory = work.FullName };
             start.Environment["DE6_HOST_TLS_CONFIG"] = Path.Combine(work.FullName, $"tls{id}.json");
             start.Environment["DE6_TLS_CERTIFICATE_PASSWORD"] = pfxPassword;

@@ -132,7 +132,9 @@ public sealed class BookingController : IAsyncDisposable
         {
             foreach (var p in restored)
                 _pending[p.Identity.RequestId] = new PendingItem(p.Identity.RequestId, p.Identity.Command.Action,
-                    p.Identity.Command.SeatNo, p.SavedUtc, PendingPhase.Unknown, "Restored from durable pending store");
+                    p.Identity.Command.SeatNo, p.SavedUtc,
+                    p.RejectionCode is null ? PendingPhase.Unknown : PendingPhase.Rejected,
+                    p.RejectionCode ?? "Restored from durable pending store");
             _pendingRestored = true;
         }
         Log("INFO", $"Restored {restored.Count} durable pending commands.");
@@ -236,7 +238,8 @@ public sealed class BookingController : IAsyncDisposable
     private async Task ResolveCoreAsync(CancellationToken cancellationToken)
     {
         PendingItem[] items;
-        lock (_state) items = _pending.Values.Where(p => p.Phase is PendingPhase.Unknown or PendingPhase.StorageError).OrderBy(p => p.SavedUtc).ToArray();
+        lock (_state) items = _pending.Values.Where(p => p.Phase is PendingPhase.Unknown or PendingPhase.StorageError ||
+            p.Phase == PendingPhase.Rejected && p.Detail != ResultCodes.RequestConflict).OrderBy(p => p.SavedUtc).ToArray();
         foreach (PendingItem item in items)
         {
             Log("SEND", $"GET_RESULT req={item.ShortId} ({item.Action} ghế {item.SeatNo})");
@@ -276,7 +279,13 @@ public sealed class BookingController : IAsyncDisposable
                 Log("ERROR", $"req={item.ShortId}: {outcome.Detail}");
                 break;
             case CommandOutcomeKind.Rejected:
-                lock (_state) { _pending[item.RequestId] = item with { Phase = PendingPhase.Rejected, Detail = outcome.Detail ?? "Bị từ chối" }; if (!resolvedLater) _rejected++; }
+                lock (_state)
+                {
+                    if (outcome.IsTerminalRejection) _pending.Remove(item.RequestId);
+                    else _pending[item.RequestId] = item with { Phase = PendingPhase.Rejected, Detail = outcome.Detail ?? "Bị từ chối" };
+                    _localError = outcome.Detail;
+                    if (!resolvedLater) _rejected++;
+                }
                 Log("ERROR", $"req={item.ShortId} bị từ chối: {outcome.Detail}");
                 break;
             default:

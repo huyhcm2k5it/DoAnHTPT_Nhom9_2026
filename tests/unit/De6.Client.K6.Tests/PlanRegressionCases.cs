@@ -7,6 +7,50 @@ internal static class PlanRegressionCases
 {
     internal static IEnumerable<(string Name, Func<Task<bool>> Run)> All(Guid dataset, NodeEndpoint[] nodes)
     {
+        foreach (string error in new[] { "INVALID_COMMAND_FIELDS", "UNAUTHORIZED", ResultCodes.RequestConflict })
+            yield return ($"rejection lifecycle and reconnect: {error}", async () =>
+            {
+                string root = Path.Combine(Path.GetTempPath(), "de6-rejection-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(root);
+                try
+                {
+                    var options = new ClientOptions(1, "A", dataset, nodes, "data/clients/c1");
+                    var cluster = new SimulatedCluster(Path.Combine(root, "cluster"), dataset);
+                    string clientRoot = Path.Combine(root, "client");
+                    var factory = new RejectOnceFactory(new SimulatedNodeConnectionFactory(cluster, "A", new(), 0), error);
+                    await using (var controller = new BookingController(new SdkBookingGateway(options, "A",
+                        new FileClientPendingStore(clientRoot, dataset, "A"), new ClientRouteManager(options, factory)), "A", dataset, 1))
+                    {
+                        await controller.StartAsync();
+                        var outcome = await controller.SubmitAsync(BookingAction.Hold, 1);
+                        if (error == "INVALID_COMMAND_FIELDS")
+                        {
+                            if (outcome?.IsTerminalRejection != true || controller.Pending.Count != 0 ||
+                                !controller.GetActions(1).CanHold || controller.Last is not null || cluster.AppliedIndex != 0) return false;
+                        }
+                        else
+                        {
+                            if (error == ResultCodes.RequestConflict)
+                            {
+                                if (controller.Pending.Single().Phase != PendingPhase.Rejected || cluster.AppliedIndex != 0) return false;
+                                await controller.ResolvePendingAsync();
+                            }
+                            if (error != ResultCodes.RequestConflict && (controller.Pending.Count != 0 || controller.Last?.Code != ResultCodes.OkHeld ||
+                                controller.Last.RequestId != outcome!.RequestId || cluster.AppliedIndex != 1)) return false;
+                        }
+                    }
+                    await using var restored = new BookingController(new SdkBookingGateway(options, "A",
+                        new FileClientPendingStore(clientRoot, dataset, "A"), new ClientRouteManager(options,
+                            new SimulatedNodeConnectionFactory(cluster, "A", new(), 0))), "A", dataset, 1);
+                    await restored.StartAsync();
+                    if (error == ResultCodes.RequestConflict)
+                        return restored.Pending.Single().Phase == PendingPhase.Rejected &&
+                            restored.Pending.Single().Detail == ResultCodes.RequestConflict && cluster.AppliedIndex == 0;
+                    return restored.Pending.Count == 0 && cluster.AppliedIndex == (error == "INVALID_COMMAND_FIELDS" ? 0 : 1);
+                }
+                finally { Directory.Delete(root, true); }
+            });
+
         foreach (string mode in new[] { "before", "after", "readback", "final", "finalafter" })
             yield return ($"pending storage failure {mode} never leaves Sending or duplicates the command", async () =>
             {
@@ -64,6 +108,29 @@ internal static class PlanRegressionCases
                 catch (InvalidDataException) { return mode != "normal"; }
             });
     }
+}
+
+internal sealed class RejectOnceFactory(IClientNodeConnectionFactory inner, string error) : IClientNodeConnectionFactory
+{
+    private int _rejected;
+    public async Task<IClientNodeConnection> ConnectAsync(NodeEndpoint endpoint, CancellationToken token) =>
+        new Connection(await inner.ConnectAsync(endpoint, token), this);
+
+    private sealed class Connection(IClientNodeConnection inner, RejectOnceFactory owner) : IClientNodeConnection
+    {
+        public int NodeId => inner.NodeId;
+        public Task<ClientNodeStatus> GetClusterStatusAsync(Guid dataset, CancellationToken token) => inner.GetClusterStatusAsync(dataset, token);
+        public Task<ClientEnvelope> SendAsync(ClientEnvelope request, CancellationToken token)
+        {
+            if (request.Payload.TryGetProperty("action", out var action) && action.GetString() == "HOLD" &&
+                Interlocked.Exchange(ref owner._rejected, 1) == 0)
+                return Task.FromResult(new ClientEnvelope(1, request.DatasetId, Guid.NewGuid(), request.CorrelationId, NodeId,
+                    JsonSerializer.SerializeToElement(new { status = "REJECTED", error = owner.Error }), request.RequestId));
+            return inner.SendAsync(request, token);
+        }
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
+    }
+    private string Error => error;
 }
 
 internal sealed class FaultStore(IClientPendingStore inner) : IClientPendingStore

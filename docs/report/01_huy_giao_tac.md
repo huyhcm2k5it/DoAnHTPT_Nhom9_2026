@@ -63,3 +63,8 @@ Nguồn tham khảo dùng khi trình bày: Lê Ngọc Bảo, bài giảng HTPT P
 Các test dùng SQL thật trên database tạm và gate/decision fixture trong test. Chưa thay được nghiệm thu T01–T36 trên cluster, SDK và Control thật; không gọi fault observer là đã kill process hoặc gây partition. Máy kiểm thử là SQL Server 2025 Express, không ghi thành đã chạy engine 2022.
 
 Huy nên demo một HOLD/CONFIRM, một duplicate RequestId, một lỗi trước/sau commit và một corruption được oracle phát hiện/rebuild sửa; trỏ đúng lệnh test, code và dữ liệu của lượt demo. Giải thích vì sao UNIQUE không thay coordinator và vì sao local commit không thay ACK backup.
+
+
+## Phụ lục tích hợp ngày 01/12/2026
+
+OperationLog, RequestResults và projection tiếp tục cùng transaction SQL. Sự kiện đã lưu là căn cứ để đối soát sau UNKNOWN; không gọi lại DecideAndApply để tạo quyết định khác. CoordinatorSqlCase cố ý làm mất bốn ACK sau SQL commit, sau đó kiểm tra một event/result trên mỗi bản và Stable phục hồi. GET_RESULT lấy CommandHash đã lưu để ràng buộc kết quả với đúng lệnh. Các ca unit về timer không được dùng thay chứng cứ SQL này. Nội dung liên hệ ND11 và ND12/ND14.

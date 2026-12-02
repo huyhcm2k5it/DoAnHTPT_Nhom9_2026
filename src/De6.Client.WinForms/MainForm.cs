@@ -65,12 +65,13 @@ internal sealed class MainForm : Form
         Label sub = new() { Text = "Bán vé tàu cao tốc · Chuyến 1 · 10 ghế", ForeColor = Theme.White, AutoSize = true, Location = new Point(22, 42) };
         _connection.ForeColor = Theme.White;
         _connection.AutoSize = true;
-        _connection.Location = new Point(700, 12);
+        _connection.Location = new Point(700, 6);
+        _connection.SizeChanged += (_, _) => _connection.Left = header.ClientSize.Width - _connection.Width - 24;
         header.Controls.AddRange([title, sub, _connection]);
         Label? badge = null;
         if (demo)
         {
-            badge = new Label { Text = " DEMO · CỤM GIẢ LẬP ", ForeColor = Theme.SkyDeep, BackColor = Theme.White, AutoSize = true, Font = Theme.Bold, Location = new Point(880, 38) };
+            badge = new Label { Text = " DEMO · CỤM GIẢ LẬP ", ForeColor = Theme.SkyDeep, BackColor = Theme.White, AutoSize = true, Font = Theme.Bold, Location = new Point(880, 50) };
             header.Controls.Add(badge);
         }
         header.Resize += (_, _) =>
@@ -274,7 +275,7 @@ internal sealed class MainForm : Form
         ClientNodeStatus? node = _controller.NodeStatus;
         _connection.Text = node is null
             ? "Chưa kết nối primary"
-            : $"Primary S{node.NodeId} · epoch {node.Epoch} · stable {node.StableIndex} · lag {node.FollowerLag?.ToString() ?? "?"}";
+            : $"Primary S{node.NodeId} · epoch {node.Epoch} · stable {node.StableIndex} · lag {node.FollowerLag?.ToString() ?? "?"}\nHàng đợi {node.QueueDepth?.ToString() ?? "?"} · lượt đối soát {node.ReplicationRetryCount?.ToString() ?? "?"}";
 
         IReadOnlyList<SeatCell> cells = _controller.BuildCells();
         for (int i = 0; i < 10; i++) _tiles[i].Bind(cells[i], cells[i].SeatNo == _selectedSeat);

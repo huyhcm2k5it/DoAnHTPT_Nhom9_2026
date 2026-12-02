@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using System.Text.Json;
 using De6.Contracts;
 using De6.Cluster.Replication;
 
@@ -6,7 +7,10 @@ namespace De6.Booking.Domain;
 
 public sealed class CommandCoordinator : ICommandCoordinator
 {
-    private sealed record MutationWorkItem(AuthenticatedCommand Command, TaskCompletionSource<CommandReply> Completion);
+    private sealed record MutationWorkItem(AuthenticatedCommand Command, TaskCompletionSource<CommandReply> Completion)
+    {
+        public bool LocalApplyStarted { get; set; }
+    }
 
     private readonly Guid _datasetId;
     private readonly IAuthorityGate _authorityGate;
@@ -16,6 +20,16 @@ public sealed class CommandCoordinator : ICommandCoordinator
     private readonly Channel<MutationWorkItem> _queue;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _workerTask;
+    private readonly TimeProvider _timeProvider;
+    private readonly Action<string> _diagnostic;
+    private long _replicationRetryCount;
+    private Guid? _pendingRequestId;
+    private readonly object _diagnosticsSync = new();
+
+    public CoordinatorRuntimeStatus RuntimeStatus
+    {
+        get { lock (_diagnosticsSync) return new(_queue.Reader.Count, Interlocked.Read(ref _replicationRetryCount), _pendingRequestId); }
+    }
 
     // Mutex ensuring snapshot reads don't see uncommitted/unstable in-flight mutations
     private readonly SemaphoreSlim _mutationLock = new(1, 1);
@@ -29,13 +43,16 @@ public sealed class CommandCoordinator : ICommandCoordinator
         IBookingStore store,
         IReplicaSender replication,
         int queueCapacity = 256,
-        Func<AcceptedAuthority, long, CancellationToken, Task<bool>>? backupPreflight = null)
+        Func<AcceptedAuthority, long, CancellationToken, Task<bool>>? backupPreflight = null,
+        TimeProvider? timeProvider = null, Action<string>? diagnostic = null)
     {
         _datasetId = datasetId;
         _authorityGate = authorityGate;
         _store = store;
         _replication = replication;
         _backupPreflight = backupPreflight;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _diagnostic = diagnostic ?? Console.Error.WriteLine;
 
         var options = new BoundedChannelOptions(queueCapacity)
         {
@@ -142,9 +159,9 @@ public sealed class CommandCoordinator : ICommandCoordinator
                 return new CommandReply(TransportStatus.Rejected, null);
 
             if (existing.IsStable && existing.LogIndex <= stableIndex)
-                return new CommandReply(TransportStatus.Final, existing.Result) { AppliedIndex = stableIndex };
+                return new CommandReply(TransportStatus.Final, existing.Result) { AppliedIndex = stableIndex, CommandHash = existing.CommandHash };
 
-            return new CommandReply(TransportStatus.Unknown, null);
+            return new CommandReply(TransportStatus.Unknown, null) { CommandHash = existing.CommandHash };
         }
         finally { _mutationLock.Release(); }
     }
@@ -222,7 +239,10 @@ public sealed class CommandCoordinator : ICommandCoordinator
                     }
                     catch (OperationCanceledException) when (_cts.IsCancellationRequested)
                     {
-                        item.Completion.TrySetResult(new CommandReply(TransportStatus.ClusterNotReady, null));
+                        // Cancellation may arrive after SQL committed but before its result was observed.
+                        if (item.LocalApplyStarted) _authorityGate.BlockUncertain();
+                        item.Completion.TrySetResult(new CommandReply(item.LocalApplyStarted
+                            ? TransportStatus.Unknown : TransportStatus.ClusterNotReady, null));
                         throw;
                     }
                     catch (Exception) when (!_cts.IsCancellationRequested)
@@ -286,7 +306,7 @@ public sealed class CommandCoordinator : ICommandCoordinator
 
             if (valResult.Status == ValidationStatus.DuplicateStable)
             {
-                item.Completion.TrySetResult(new CommandReply(TransportStatus.Final, valResult.CachedResult));
+                item.Completion.TrySetResult(new CommandReply(TransportStatus.Final, valResult.CachedResult) { CommandHash = cmd.Identity.CommandHash });
                 return;
             }
 
@@ -311,6 +331,7 @@ public sealed class CommandCoordinator : ICommandCoordinator
                 item.Completion.TrySetResult(new CommandReply(TransportStatus.ClusterNotReady, null));
                 return;
             }
+            item.LocalApplyStarted = true;
             var applied = await _store.DecideAndApplyAsync(
                 cmd, authority, nextIndex, _cts.Token).ConfigureAwait(false);
             var persistedEvent = applied.Event;
@@ -330,6 +351,11 @@ public sealed class CommandCoordinator : ICommandCoordinator
             try
             {
                 var outcome = await _replication.EnsureOneBackupAsync(persistedEvent, TimeSpan.FromSeconds(5), _cts.Token).ConfigureAwait(false);
+                if (!HasAuthority(epoch, writerId))
+                {
+                    item.Completion.TrySetResult(new CommandReply(TransportStatus.Unknown, null));
+                    return;
+                }
                 if (outcome.HasFatalRejection)
                 {
                     // An authenticated conflicting history requires operator investigation,
@@ -378,7 +404,7 @@ public sealed class CommandCoordinator : ICommandCoordinator
                 item.Completion.TrySetResult(new CommandReply(TransportStatus.Unknown, null));
                 return;
             }
-            item.Completion.TrySetResult(new CommandReply(TransportStatus.Final, result));
+            item.Completion.TrySetResult(new CommandReply(TransportStatus.Final, result) { CommandHash = cmd.Identity.CommandHash });
         }
         finally
         {
@@ -408,22 +434,64 @@ public sealed class CommandCoordinator : ICommandCoordinator
         item.Completion.TrySetResult(new CommandReply(TransportStatus.Unknown, null));
         if (!pending || gate is null) return;
 
-        // The caller already got UNKNOWN. Re-send only the exact committed event.
-        // If this process shuts down or authority changes, use normal recovery.
-        for (var attempt = 0; attempt < 3 && gate.IsPendingReplication(entry); attempt++)
+        lock (_diagnosticsSync) _pendingRequestId = item.Command.Identity.RequestId;
+        TraceReplication("replication_pending", item, entry, 0);
+        // The caller's wait is bounded. One worker retains the grant and reconciles the exact
+        // durable event at a bounded rate until a receipt, authority change, or permanent fault.
+        int attempt = 0;
+        try
         {
-            await Task.Delay(TimeSpan.FromSeconds(1), _cts.Token).ConfigureAwait(false);
-            if (!gate.IsPendingReplication(entry)) return;
-            var response = await _replication.EnsureOneBackupAsync(entry, TimeSpan.FromSeconds(5), _cts.Token)
-                .ConfigureAwait(false);
-            if (response.HasFatalRejection)
+            while (gate.IsPendingReplication(entry))
             {
-                _authorityGate.BlockUncertain();
-                return;
+                double seconds = Math.Min(15, Math.Pow(2, Math.Min(attempt, 4)));
+                var delay = TimeSpan.FromSeconds(seconds) + TimeSpan.FromMilliseconds(Random.Shared.Next(0, 251));
+                await Task.Delay(delay, _timeProvider, _cts.Token).ConfigureAwait(false);
+                if (!gate.IsPendingReplication(entry)) return;
+                attempt++;
+                Interlocked.Increment(ref _replicationRetryCount);
+                TraceReplication("replication_retry", item, entry, attempt);
+                ReplicationOutcome response;
+                try
+                {
+                    response = await _replication.EnsureOneBackupAsync(entry, TimeSpan.FromSeconds(5), _cts.Token)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception error) when (!_cts.IsCancellationRequested &&
+                    error is IOException or TimeoutException or System.Net.Sockets.SocketException or OperationCanceledException)
+                {
+                    continue;
+                }
+                catch (Exception) when (!_cts.IsCancellationRequested)
+                {
+                    bool blocked = gate.TryBlockPendingReplication(entry);
+                    TraceReplication(blocked ? "replication_fault" : "replication_stale_reply", item, entry, attempt);
+                    return;
+                }
+                if (!gate.IsPendingReplication(entry)) return;
+                if (response.HasFatalRejection)
+                {
+                    bool blocked = gate.TryBlockPendingReplication(entry);
+                    TraceReplication(blocked ? "replication_conflict" : "replication_stale_reply", item, entry, attempt);
+                    return;
+                }
+                if (response.MatchingReceipt is { } receipt && gate.TryResumeAfterReplication(entry, receipt))
+                {
+                    TraceReplication("replication_resumed", item, entry, attempt);
+                    return;
+                }
             }
-            if (response.MatchingReceipt is { } receipt && gate.TryResumeAfterReplication(entry, receipt))
-                return;
         }
+        finally
+        {
+            lock (_diagnosticsSync) _pendingRequestId = null;
+        }
+    }
+
+    private void TraceReplication(string category, MutationWorkItem item, PersistedEvent entry, int attempt)
+    {
+        try { _diagnostic(JsonSerializer.Serialize(new { category, datasetId = _datasetId, nodeId = entry.WriterId,
+            epoch = entry.Epoch, requestId = item.Command.Identity.RequestId, entry.EventId, entry.LogIndex, attempt })); }
+        catch { /* Diagnostics cannot change the durable protocol outcome. */ }
     }
 
     public async ValueTask DisposeAsync()
@@ -439,3 +507,5 @@ public sealed class CommandCoordinator : ICommandCoordinator
         _cts.Dispose();
     }
 }
+
+public sealed record CoordinatorRuntimeStatus(int QueueDepth, long ReplicationRetryCount, Guid? PendingRequestId);

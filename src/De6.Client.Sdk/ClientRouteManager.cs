@@ -244,6 +244,15 @@ public sealed class ClientRouteManager : IAsyncDisposable
                 if (!ReferenceEquals(_activeConnection, connection) || _generation != generation)
                     throw new StaleClientResponseException(request.RequestId, correlationId);
             }
+            if (response.Payload.ValueKind == JsonValueKind.Object &&
+                response.Payload.TryGetProperty("status", out var replyStatus) && replyStatus.ValueKind == JsonValueKind.String &&
+                replyStatus.GetString() == "REJECTED" && response.Payload.TryGetProperty("error", out var error) &&
+                error.ValueKind == JsonValueKind.String && error.GetString() == "UNAUTHORIZED")
+            {
+                // The factory authenticates every new connection. The resolver will query the same RequestId.
+                Invalidate(connection);
+                throw new ClientRouteException("The session expired. Reconnect and resolve the original request.");
+            }
             return response;
         }
         catch (StaleClientResponseException)

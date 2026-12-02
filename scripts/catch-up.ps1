@@ -3,10 +3,15 @@
     [Parameter(Mandatory)][ValidateSet(1,2,3)][int] $TargetNodeId,
     [string] $AdminConfigPath = 'data/tls-lan/admin-bootstrap.json',
     [string] $ConfigDirectory = 'config/lan',
-    [string] $RequestPath
+    [string] $RequestPath,
+    [ValidateSet('Debug', 'Release')][string] $Configuration = 'Release'
 )
 . (Join-Path $PSScriptRoot 'common.ps1')
 if ($SourceNodeId -eq $TargetNodeId) { throw 'Source and target must be different nodes.' }
+$hostDll = Join-Path $RepoRoot "src/De6.Server.Host/bin/$Configuration/net10.0/De6.Server.Host.dll"
+if (!(Test-Path -LiteralPath $hostDll)) {
+    throw "Host build not found at $hostDll. Run ./scripts/build.ps1 -Configuration $Configuration first."
+}
 if (!$env:DE6_ADMIN_CERTIFICATE_PASSWORD) {
     $secret = Read-Host 'Admin PFX password' -AsSecureString
     $env:DE6_ADMIN_CERTIFICATE_PASSWORD = [System.Net.NetworkCredential]::new('', $secret).Password
@@ -30,7 +35,6 @@ if (Test-Path -LiteralPath $requestFullPath) {
     [IO.File]::WriteAllText($requestFullPath, ($request | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
 }
 Write-Host "Catch-up request: $requestFullPath. Keep this path to resume the same RunId if interrupted."
-$hostDll = Join-Path $RepoRoot 'src/De6.Server.Host/bin/Debug/net10.0/De6.Server.Host.dll'
 $config = Join-Path $ConfigDirectory "s$SourceNodeId.json"
 & $DotnetPath $hostDll --config $config --recover $requestFullPath
 exit $LASTEXITCODE

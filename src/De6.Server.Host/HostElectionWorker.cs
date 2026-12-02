@@ -63,6 +63,36 @@ internal sealed class HostElectionWorker : IElectionTransport
 
     internal async Task RunAsync(CancellationToken token)
     {
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var heartbeats = _peers.Select(peer => RunPeerHeartbeatAsync(peer, lifetime.Token)).ToArray();
+        try { await RunElectionLoopAsync(lifetime.Token).ConfigureAwait(false); }
+        finally
+        {
+            lifetime.Cancel();
+            await Task.WhenAll(heartbeats).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RunPeerHeartbeatAsync(int peer, CancellationToken token)
+    {
+        // Exactly one outstanding heartbeat per peer. A blackholed peer cannot delay another
+        // peer's heartbeat or the failure detector/election timer.
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                var local = _control.Snapshot;
+                if (local.AcceptedAuthority is { } authority &&
+                    local.Role is ServingRole.PrimaryReady or ServingRole.BackupReady or ServingRole.BackupUnavailable)
+                    await TrySendHeartbeatAsync(peer, local, authority, token).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(1), token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task RunElectionLoopAsync(CancellationToken token)
+    {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         try
         {
@@ -72,8 +102,6 @@ internal sealed class HostElectionWorker : IElectionTransport
                 if (local.AcceptedAuthority is not { } authority ||
                     local.Role is not (ServingRole.PrimaryReady or ServingRole.BackupReady or ServingRole.BackupUnavailable))
                     continue;
-                await Task.WhenAll(_peers.Select(peer => TrySendHeartbeatAsync(peer, local, authority, token)))
-                    .ConfigureAwait(false);
                 var suspected = _detector.GetSuspectedNodeIds();
                 if (local.Role != ServingRole.BackupReady || !suspected.Contains(authority.LeaderId))
                     continue;

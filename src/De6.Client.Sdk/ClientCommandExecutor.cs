@@ -34,14 +34,10 @@ public sealed class ClientCommandExecutor
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(finalResultSelector);
         ValidateIdentity(identity);
-        if (canonicalCommand.IsEmpty)
-            throw new ArgumentException("Canonical command cannot be empty.", nameof(canonicalCommand));
+        BookingCommandCodec.ValidateBoundPayload(identity, canonicalCommand);
 
         using JsonDocument document = JsonDocument.Parse(canonicalCommand);
         JsonElement payload = document.RootElement.Clone();
-        byte[] roundTrip = JsonSerializer.SerializeToUtf8Bytes(payload);
-        if (!roundTrip.AsSpan().SequenceEqual(canonicalCommand.Span))
-            throw new InvalidDataException("Canonical command bytes must match the JSON payload bytes exactly.");
 
         try { await _pendingStore.SaveBeforeSendAsync(identity, canonicalCommand, cancellationToken).ConfigureAwait(false); }
         catch (Exception e) when (ClientStorageException.IsStorage(e) || e is OperationCanceledException)
@@ -54,12 +50,14 @@ public sealed class ClientCommandExecutor
         catch (Exception exception) when (exception is ClientTransportUncertainException or StaleClientResponseException or ClientRouteException)
         {
             ClientResultResolution resolution = await ResolvePendingAsync(identity.RequestId, cancellationToken).ConfigureAwait(false);
-            if (resolution.IsFinal && resolution.Response is not null)
+            if ((resolution.IsFinal || resolution.IsTerminalRejection || resolution.ErrorCode == ResultCodes.RequestConflict) && resolution.Response is not null)
                 return resolution.Response;
             throw;
         }
 
         ClientReplyPayload reply = ClientReplyPayload.Parse(response.Payload);
+        ClientResultResolver.ValidateResultIdentity(identity, reply, requireHash: false);
+        await _resultResolver.PersistRejectionAsync(identity.RequestId, reply).ConfigureAwait(false);
         if (reply.Status == TransportStatus.Final)
         {
             ReadOnlyMemory<byte>? selected = finalResultSelector(response) ?? reply.ResultPayload;
@@ -74,7 +72,7 @@ public sealed class ClientCommandExecutor
         if (reply.Status == TransportStatus.Unknown)
         {
             ClientResultResolution resolution = await ResolvePendingAsync(identity.RequestId, cancellationToken).ConfigureAwait(false);
-            if (resolution.IsFinal && resolution.Response is not null)
+            if ((resolution.IsFinal || resolution.IsTerminalRejection || resolution.ErrorCode == ResultCodes.RequestConflict) && resolution.Response is not null)
                 return resolution.Response;
         }
         return response;
@@ -99,6 +97,15 @@ public sealed class ClientCommandExecutor
         ResolvedCommand? saved = resolved.FirstOrDefault(x => x.RequestId == requestId);
         if (saved is not null)
             return new ClientResultResolution(TransportStatus.Final, saved.ResultPayload, null, false, null);
+
+        if (_pendingStore is IClientRejectionStore rejectedStore)
+        {
+            var rejected = (await rejectedStore.ReadRejectedAsync(cancellationToken).ConfigureAwait(false))
+                .FirstOrDefault(entry => entry.RequestId == requestId);
+            if (rejected is not null)
+                return new ClientResultResolution(TransportStatus.Rejected, null, null, false, null)
+                    { IsTerminalRejection = true, ErrorCode = rejected.ErrorCode };
+        }
 
         throw new KeyNotFoundException("RequestId is not present in this client's pending or resolved store.");
     }

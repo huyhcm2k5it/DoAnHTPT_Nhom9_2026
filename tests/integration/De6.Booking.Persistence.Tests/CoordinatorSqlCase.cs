@@ -37,7 +37,8 @@ internal static class CoordinatorSqlCase
 
         var primary = nodes[3];
         var backup = nodes[2];
-        await using var coordinator = primary.CreateCoordinator([new LocalPeer(backup.Receiver)]);
+        var peer = new LocalPeer(backup.Receiver);
+        await using var coordinator = primary.CreateCoordinator([peer]);
         var payload = new CommandData(BookingAction.Hold, 1, 1, null);
         var idempotencyKey = Guid.NewGuid();
         var command = new AuthenticatedCommand(new(dataset, idempotencyKey, "A",
@@ -47,13 +48,14 @@ internal static class CoordinatorSqlCase
         SqlTest.Require(firstReply.Status == TransportStatus.Unknown && !primary.Control.CanServe &&
             primary.Control.Snapshot.StableIndex == 0 && backup.Control.Snapshot.LastAppliedIndex == 1,
             "A dropped durable ACK must return UNKNOWN and close the gate.");
-        using var settle = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var settle = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         while (!primary.Control.CanServe) await Task.Delay(25, settle.Token);
         var reply = await coordinator.SubmitAsync(command, settle.Token);
-        SqlTest.Require(reply.Status == TransportStatus.Final && reply.Result?.Code == ResultCodes.OkHeld &&
+        SqlTest.Require(peer.Attempts >= 5 && reply.Status == TransportStatus.Final && reply.Result?.Code == ResultCodes.OkHeld &&
+            reply.CommandHash == command.Identity.CommandHash &&
             Convert.ToInt32(await SqlTest.Scalar(db2.ConnectionString, "SELECT COUNT(*) FROM dbo.OperationLog")) == 1,
             "Reconciliation must reissue durable ACK without adding another log entry.");
-        Console.WriteLine("PASS dropped durable ACK returns UNKNOWN then the same event restores Stable without a duplicate");
+        Console.WriteLine("PASS four dropped SQL ACKs exceed the old retry limit; the same event restores Stable without a duplicate");
         var p = await primary.Store.ReadStableResultAsync(idempotencyKey, "A", 1);
         SqlTest.Require(p is not null && primary.Control.Snapshot.StableIndex == 1 &&
             backup.Control.Snapshot.LastAppliedIndex == 1 &&
@@ -92,7 +94,8 @@ internal static class CoordinatorSqlCase
         }
         finally { foreach (var listener in reserved) listener.Stop(); }
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        // Includes certificate provisioning and account hashing; each SDK operation still has its own 10s deadline.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var paths = new Dictionary<int, string>();
         var pins = new Dictionary<int, string>();
         var runtimes = new List<Task>();
@@ -126,14 +129,38 @@ internal static class CoordinatorSqlCase
             var factory = new TlsClientNodeConnectionFactory(endpoint => pins[endpoint.NodeId],
                 new ClientLoginRequest("A", testPassword, dataset), "A");
             await using var router = new ClientRouteManager(new(1, "A", dataset, endpoints, "data/clients/c1"), factory);
+            // The booking UI discovers its route while loading the board before enabling mutations.
+            await router.RefreshPrimaryAsync(timeout.Token);
             using var payload = JsonDocument.Parse("{\"type\":\"HOLD\",\"tripId\":1,\"seatNo\":2}");
             var requestId = Guid.NewGuid();
-            var response = await router.SendAsync(new ClientRequest(requestId, payload.RootElement), timeout.Token);
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            ClientEnvelope response;
+            try { response = await router.SendAsync(new ClientRequest(requestId, payload.RootElement), timeout.Token); }
+            catch
+            {
+                Console.Error.WriteLine($"TLS HOLD failed after {elapsed.Elapsed.TotalSeconds:F1}s; deadlineCancelled={timeout.IsCancellationRequested}.");
+                foreach (var host in hosts.Values)
+                    Console.Error.WriteLine(JsonSerializer.Serialize(host.Control.Snapshot));
+                throw;
+            }
             SqlTest.Require(response.SenderId == 3 && response.RequestId == requestId &&
                 response.Payload.GetProperty("status").GetString() == "FINAL" &&
                 response.Payload.GetProperty("result").GetProperty("code").GetString() == ResultCodes.OkHeld &&
                 hosts[3].Control.Snapshot.StableIndex == 2 && hosts[2].Control.Snapshot.LastAppliedIndex == 2,
                 "SDK HOLD did not reach FINAL through both TLS ports and real SQL.");
+            string commandHash = BookingCanonical.CommandHash(dataset, "A", new(BookingAction.Hold, 1, 2, null));
+            using var lookup = JsonDocument.Parse(JsonSerializer.Serialize(new { type = "GET_RESULT", commandHash }));
+            var verified = await router.SendAsync(new ClientRequest(requestId, lookup.RootElement), timeout.Token);
+            SqlTest.Require(verified.Payload.GetProperty("commandHash").GetString() == commandHash &&
+                verified.Payload.GetProperty("result").GetRawText() == response.Payload.GetProperty("result").GetRawText(),
+                "GET_RESULT did not bind the original SQL result to its command hash.");
+            string otherHash = BookingCanonical.CommandHash(dataset, "A", new(BookingAction.Hold, 1, 1, null));
+            using var wrong = JsonDocument.Parse(JsonSerializer.Serialize(new { type = "GET_RESULT", commandHash = otherHash }));
+            var conflict = await router.SendAsync(new ClientRequest(requestId, wrong.RootElement), timeout.Token);
+            SqlTest.Require(conflict.Payload.GetProperty("status").GetString() == "REJECTED" &&
+                conflict.Payload.GetProperty("error").GetString() == ResultCodes.RequestConflict &&
+                !conflict.Payload.TryGetProperty("result", out _), "GET_RESULT returned another command's result.");
+            Console.WriteLine("PASS GET_RESULT binds command hash over TLS and rejects mismatched intent without exposing a result");
             Console.WriteLine("PASS SDK LOGIN and HOLD over TLS with peer certificate validation and SQL backup ACK");
         }
         finally
@@ -148,13 +175,14 @@ internal static class CoordinatorSqlCase
     {
         private readonly AuthenticatedPeerIdentity _primary = TestPeerIdentityFactory.Create(2, 3);
         private int _attempts;
+        public int Attempts => Volatile.Read(ref _attempts);
         public int TargetNodeId => 2;
 
         public async Task<AppliedReceipt?> SendAppendApplyAsync(PersistedEvent persistedEvent, TimeSpan timeout,
             CancellationToken cancellationToken)
         {
             var receipt = await receiver.AppendAsync(1, _primary, persistedEvent.Epoch, persistedEvent, cancellationToken);
-            return Interlocked.Increment(ref _attempts) == 1 ? null : receipt;
+            return Interlocked.Increment(ref _attempts) <= 4 ? null : receipt;
         }
     }
 }

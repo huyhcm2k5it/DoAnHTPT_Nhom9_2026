@@ -137,6 +137,66 @@ await Check("K5-T05 - Từ chối pending khác OwnerId", async () =>
     finally { Directory.Delete(root, true); }
 });
 
+foreach (bool retry in new[] { false, true })
+await Check($"K5 validation rejection survives restart and cannot be resent (retry={retry})", async () =>
+{
+    string root = NewRoot();
+    try
+    {
+        using var rejectionPayload = JsonDocument.Parse("{\"status\":\"REJECTED\",\"error\":\"INVALID_RESERVATION_ID\"}");
+        var rejection = Reply("REJECTED") with { Payload = rejectionPayload.RootElement.Clone() };
+        await using (var store = new FileClientPendingStore(root, dataset, owner))
+        {
+            // Simulate a v1 file written before the rejected archive existed.
+            var path = Directory.GetFiles(root, "pending.json", SearchOption.AllDirectories).Single();
+            var legacy = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+            legacy.AsObject().Remove("rejected");
+            File.WriteAllText(path, legacy.ToJsonString());
+            var factory = new FakeFactory(dataset, retry ? [Reply("NOT_FOUND"), rejection] : [rejection]);
+            await using var routes = new ClientRouteManager(Options(dataset), factory);
+            var executor = new ClientCommandExecutor(store, routes, dataset, owner);
+            if (retry)
+            {
+                await store.SaveBeforeSendAsync(identity, commandBytes, default);
+                var resolved = await executor.ResolvePendingAsync(requestId);
+                if (!resolved.IsTerminalRejection || resolved.IsFinal) return false;
+            }
+            else await executor.ExecuteAsync(identity, commandBytes, _ => null);
+            if ((await store.ReadUnresolvedCommandsAsync(default)).Count != 0 ||
+                (await store.ReadResolvedAsync(default)).Count != 0 ||
+                (await store.ReadRejectedAsync(default)).Single().ErrorCode != "INVALID_RESERVATION_ID") return false;
+        }
+        await using var restored = new FileClientPendingStore(root, dataset, owner);
+        await using var offlineRoutes = new ClientRouteManager(Options(dataset), new FakeFactory(dataset, []));
+        var restoredExecutor = new ClientCommandExecutor(restored, offlineRoutes, dataset, owner);
+        var result = await restoredExecutor.ResolvePendingAsync(requestId);
+        if (!result.IsTerminalRejection || result.ErrorCode != "INVALID_RESERVATION_ID") return false;
+        try { await restored.SaveBeforeSendAsync(identity, commandBytes, default); return false; }
+        catch (InvalidOperationException) { return true; }
+    }
+    finally { Directory.Delete(root, true); }
+});
+
+await Check("K5 request conflict keeps pending for investigation and cannot be archived as validation failure", async () =>
+{
+    string root = NewRoot();
+    try
+    {
+        await using var store = new FileClientPendingStore(root, dataset, owner);
+        using var payload = JsonDocument.Parse("{\"status\":\"REJECTED\",\"error\":\"REQUEST_CONFLICT\"}");
+        var factory = new FakeFactory(dataset, [Reply("REJECTED") with { Payload = payload.RootElement.Clone() }]);
+        await using var routes = new ClientRouteManager(Options(dataset), factory);
+        await new ClientCommandExecutor(store, routes, dataset, owner).ExecuteAsync(identity, commandBytes, _ => null);
+        if ((await store.ReadUnresolvedCommandsAsync(default)).Single().RejectionCode != ResultCodes.RequestConflict) return false;
+        var before = factory.Primary.Sent.Count;
+        var blocked = await new ClientCommandExecutor(store, routes, dataset, owner).ResolvePendingAsync(requestId);
+        if (blocked.ErrorCode != ResultCodes.RequestConflict || factory.Primary.Sent.Count != before) return false;
+        try { await store.SaveRejectedAsync(requestId, "INVALID_COMMAND_FIELDS", default); return false; }
+        catch (InvalidOperationException) { return (await store.ReadRejectedAsync(default)).Count == 0; }
+    }
+    finally { Directory.Delete(root, true); }
+});
+
 Console.WriteLine($"K5 result: {passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
 
@@ -167,6 +227,8 @@ static JsonElement BuildPayload(string status, JsonElement? result)
     using (var writer = new Utf8JsonWriter(stream))
     {
         writer.WriteStartObject(); writer.WriteString("status", status);
+        if (status == "FINAL") writer.WriteString("commandHash", CreateIdentity(
+            Guid.Parse("124a4f06-4ac1-4c12-8b27-202600000009"), Guid.Empty, "A").CommandHash);
         if (result is { } value) { writer.WritePropertyName("result"); value.WriteTo(writer); }
         writer.WriteEndObject();
     }

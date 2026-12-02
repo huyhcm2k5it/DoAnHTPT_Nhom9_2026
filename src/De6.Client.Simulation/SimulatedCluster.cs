@@ -55,6 +55,9 @@ public sealed class SimulatedCluster
         return stored is null ? null : CanonicalProtocol.DeserializeBusinessResult(System.Text.Encoding.UTF8.GetBytes(stored.ResultJson));
     });
 
+    public string? GetCommandHash(string owner, Guid requestId) => Run(s =>
+        s.Results.FirstOrDefault(r => r.RequestId == requestId && r.OwnerId == owner)?.CommandHash);
+
     public BusinessResult Execute(string owner, Guid requestId, string commandHash, CommandData command) => Run(s =>
     {
         Stored? existing = s.Results.FirstOrDefault(r => r.RequestId == requestId);
