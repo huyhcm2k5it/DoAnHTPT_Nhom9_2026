@@ -10,13 +10,13 @@
     },
     {
       "nodeId": 2,
-      "host": "10.251.59.176",
+      "host": "10.251.11.17",
       "clientPort": 9001,
       "peerPort": 9100
     },
     {
       "nodeId": 3,
-      "host": "",
+      "host": "10.251.10.213",
       "clientPort": 9001,
       "peerPort": 9100
     }
