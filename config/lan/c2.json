@@ -5,7 +5,7 @@
   "servers": [
     {
       "nodeId": 1,
-      "host": "10.251.58.106",
+      "host": "10.251.9.221",
       "clientPort": 9001,
       "peerPort": 9100
     },
