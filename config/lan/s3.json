@@ -10,13 +10,13 @@
     },
     {
       "nodeId": 2,
-      "host": "10.251.59.176",
+      "host": "10.251.11.17",
       "clientPort": 9001,
       "peerPort": 9100
     },
     {
       "nodeId": 3,
-      "host": "",
+      "host": "10.251.10.213",
       "clientPort": 9001,
       "peerPort": 9100
     }
@@ -24,7 +24,7 @@
   "dataDirectory": "data/servers/s3",
   "sql": {
     "server": "lpc:.\\SQLEXPRESS",
-    "database": "de6_S3",
+    "database": "De6_Lan_S3",
     "connectTimeoutSeconds": 20
   }
 }
