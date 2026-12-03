@@ -105,7 +105,7 @@ Các thư mục module có hướng dẫn sở hữu; thư mục SQL/test dự k
 | --- | --- | --- | --- |
 | LAN | `config/lan/`; ba IP máy thật, mỗi server client 9001 và peer 9100 | Danh sách ba endpoint theo IP thật | Sửa IP mẫu trước dùng; không dùng loopback để nối máy khác |
 
-Ba máy LAN chạy S1/de6_S1, S2/de6_S2 và S3/De6_Lan_S3. IP lần lượt là 10.251.9.221, 10.251.11.17 (Khoa) và 10.251.10.213 (Quân). Mỗi máy có thể mở quầy C1/A, C2/B hoặc C3/C tương ứng. Host kết nối SQL trên cùng máy, còn client/peer dùng TLS qua LAN. Xem config/lan/README.md để cài đặt và phân phối bộ TLS chung khớp các IP này trước khi khởi động cụm.
+Ba máy LAN chạy S1/de6_S1, S2/de6_S2 và S3/De6_Lan_S3. IP lần lượt là 10.251.30.123, 10.251.30.127 (Khoa) và 10.251.30.125 (Quân). Mỗi máy có thể mở quầy C1/A, C2/B hoặc C3/C tương ứng. Host kết nối SQL trên cùng máy, còn client/peer dùng TLS qua LAN. Xem config/lan/README.md để cài đặt và phân phối bộ TLS chung khớp các IP này trước khi khởi động cụm.
 
 ## Thành viên và quy tắc tích hợp
 

@@ -4,11 +4,11 @@ Mỗi máy chạy một Host, một SQL Server local và có thể mở một qu
 
 | Máy | Host | Database trên SQL local | Quầy | IP hiện tại |
 | --- | --- | --- | --- | --- |
-| Máy 1 | S1, NodeId 1 | de6_S1 | C1, tài khoản A | 10.251.9.221 |
-| Máy 2 — Khoa | S2, NodeId 2 | de6_S2 | C2, tài khoản B | 10.251.11.17 |
-| Máy 3 — Quân | S3, NodeId 3 | De6_Lan_S3 | C3, tài khoản C | 10.251.10.213 |
+| Máy 1 — Huy | S1, NodeId 1 | de6_S1 | C1, tài khoản A | 10.251.30.123 |
+| Máy 2 — Khoa | S2, NodeId 2 | de6_S2 | C2, tài khoản B | 10.251.30.127 |
+| Máy 3 — Quân | S3, NodeId 3 | De6_Lan_S3 | C3, tài khoản C | 10.251.30.125 |
 
-Cấu hình ngày 02/12/2026: máy Quân chạy S3/C3 tại 10.251.10.213; máy Khoa chạy S2/C2 tại 10.251.11.17; S1 giữ 10.251.9.221 theo xác nhận của nhóm. Cả sáu file JSON dùng cùng membership. Mỗi Host nhận client trên TCP 9001 và peer/admin trên TCP 9100. SQL chỉ kết nối local qua lpc:.\SQLEXPRESS. Các máy dùng chung DatasetId. S3 dùng DB mới De6_Lan_S3 vì de6_S3 cũ thuộc dataset demo khác; giữ nguyên DB cũ, không sửa trực tiếp DatasetId.
+Cấu hình ngày 03/12/2026: máy Quân chạy S3/C3 tại 10.251.30.125; máy Khoa chạy S2/C2 tại 10.251.30.127; máy Huy chạy S1/C1 tại 10.251.30.123. Cả sáu file JSON dùng cùng membership. Mỗi Host nhận client trên TCP 9001 và peer/admin trên TCP 9100. SQL chỉ kết nối local qua lpc:.\SQLEXPRESS. Các máy dùng chung DatasetId. S3 dùng DB mới De6_Lan_S3 vì de6_S3 cũ thuộc dataset demo khác; giữ nguyên DB cũ, không sửa trực tiếp DatasetId.
 
 ## 1. Chuẩn bị trên mỗi máy
 
@@ -48,7 +48,7 @@ DB mới có schema và seed 10 ghế, cùng DatasetId nhưng khác NodeId. SQL 
 
 ## 2. TLS và tài khoản
 
-Bộ TLS V2 ngày 02/12/2026 đã cập nhật trên máy Quân, có SAN đúng IP S1 10.251.9.221, S2 10.251.11.17, S3 10.251.10.213. Các gói S1.zip/S2.zip/S3.zip nằm trong data/lan-delivery-20261202-v2 trên máy Quân, chứa Install.ps1 và hướng dẫn cài riêng từng máy. S3 đã cài bộ V2. Bộ V2 cấp lại chứng thư S1 cho IP mới, giữ nguyên mật khẩu, khóa S2/S3/admin và dữ liệu SQL; cả ba máy cài gói V2 để cập nhật pin S1. Gói cũ dùng IP S1 10.251.58.106 không còn phù hợp. Cả ba máy phải dùng đồng bộ chứng thư/pin và mật khẩu của bộ mới. Không gửi private key hoặc mật khẩu lên Git. Mỗi gói node chỉ có private key tương ứng; khóa admin ở data/tls-lan-master-20261202-v2 của máy người vận hành.
+Bộ LAN ngày 03/12/2026 cấp lại chứng thư cho cả ba IP: S1 Huy 10.251.30.123, S2 Khoa 10.251.30.127, S3 Quân 10.251.30.125. Các gói S1.zip/S2.zip/S3.zip nằm trong data/lan-delivery-20261203 trên máy Quân, chứa Install.ps1 và hướng dẫn cài từng máy. S3 đã cài bộ này. Mật khẩu PFX/quầy, khóa admin và dữ liệu SQL giữ nguyên; cả ba máy cài cùng bộ 03/12 để cập nhật chứng thư/pin. Không dùng các gói 02/12 hoặc V2 cho IP cũ. Mỗi gói chỉ có private key của node tương ứng; khóa admin giữ tại data/tls-lan-master-20261203 trên máy người vận hành, không đưa vào Git.
 
 Hai script khởi động tự tìm file secrets cùng thư mục với config được chọn. Cài secrets-sN.json và secrets-client-pins.json từ cùng bộ TLS trước khi khởi động. Ví dụ máy S1 dùng hai lệnh sau trong hai terminal
 
@@ -78,11 +78,11 @@ Phân phối các file vào data/tls-lan của máy nhận.
 
 Sửa certificatePath trong tls-sN.json thành đường dẫn tuyệt đối đến PFX trên máy nhận. Sửa adminCertificatePath trong admin-bootstrap.json thành đường dẫn admin.pfx trên máy vận hành. Các file chứa private key, pin và tài khoản phải được phân phối qua kênh riêng. Đổi IP cần cấp lại chứng thư và cập nhật pin đồng bộ.
 
-Trên mỗi máy server, mở inbound TCP 9001 và 9100 trong Windows Firewall cho mạng Private, giới hạn remote address vào mạng LAN nhóm đang dùng. SQL chỉ kết nối local từ Host. Kiểm tra từ máy khác, ví dụ IP máy 1 đã điền đúng
+Trên mỗi máy, chạy Open-Firewall.ps1 của bộ 03/12 bằng PowerShell Administrator. Script mở inbound TCP 9001/9100 trên IP local hiện tại, giới hạn remote address vào hai IP thành viên còn lại và cập nhật rule của đợt trước. SQL vẫn chỉ kết nối local. Kiểm tra cổng từ máy khác sau khi Host đã mở listener:
 
 ```powershell
-Test-NetConnection 10.251.9.221 -Port 9001
-Test-NetConnection 10.251.9.221 -Port 9100
+Test-NetConnection 10.251.30.123 -Port 9001
+Test-NetConnection 10.251.30.123 -Port 9100
 ```
 
 Hai lệnh kiểm tra cổng thực hiện sau khi Host đã mở listener.
@@ -104,7 +104,7 @@ Host ban đầu hiển thị RECOVERING và mở listener TLS. Khi cả ba Host 
 ```powershell
 $secret = Read-Host 'Mật khẩu PFX admin' -AsSecureString
 $env:DE6_ADMIN_CERTIFICATE_PASSWORD = [System.Net.NetworkCredential]::new('', $secret).Password
-dotnet src/De6.Server.Host/bin/Release/net10.0/De6.Server.Host.dll --config config/lan/s3.json --recover data/tls-lan-master-20261202-v2/admin-bootstrap.json
+dotnet src/De6.Server.Host/bin/Release/net10.0/De6.Server.Host.dll --config config/lan/s3.json --recover data/tls-lan-master-20261203/admin-bootstrap.json
 ```
 
 Recovery Bootstrap audit ba DB seed rồi xác minh manifest, bật S1/S2 thành BackupReady và S3 thành PrimaryReady. Nếu thao tác bị ngắt, chạy lại cùng request, RunId và checkpoint. Dùng workflow recovery trong docs/operations/RECOVERY_V12.md để khôi phục cụm đã có lịch sử sau restart.
@@ -114,7 +114,7 @@ Recovery Bootstrap audit ba DB seed rồi xác minh manifest, bật S1/S2 thành
 Máy 1 chạy ClientId 1, máy 2 chạy ClientId 2, máy 3 chạy ClientId 3. Ví dụ máy 1
 
 ```powershell
-$env:DE6_CLIENT_TLS_PINS = (Resolve-Path data/tls-lan-20261202-v2/client-pins.json).Path
+$env:DE6_CLIENT_TLS_PINS = (Resolve-Path data/tls-lan-20261203/client-pins.json).Path
 ./scripts/start-client.ps1 -ClientId 1 -ConfigPath config/lan/c1.json -Configuration Release -NoBuild
 ```
 
