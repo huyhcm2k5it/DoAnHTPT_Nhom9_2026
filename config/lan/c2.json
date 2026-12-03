@@ -5,19 +5,19 @@
   "servers": [
     {
       "nodeId": 1,
-      "host": "10.251.9.221",
+      "host": "10.251.30.123",
       "clientPort": 9001,
       "peerPort": 9100
     },
     {
       "nodeId": 2,
-      "host": "10.251.11.17",
+      "host": "10.251.30.127",
       "clientPort": 9001,
       "peerPort": 9100
     },
     {
       "nodeId": 3,
-      "host": "10.251.10.213",
+      "host": "10.251.30.125",
       "clientPort": 9001,
       "peerPort": 9100
     }
