@@ -1,0 +1,95 @@
+# Dashboard Local và LAN
+
+Dashboard có hai tab: **Local · một máy** và **LAN · ba máy**. Tab Local giữ cách chạy cũ. Tab LAN có chế độ theo dõi cụm đang có và chế độ điều khiển bộ demo qua agent.
+
+## Mở chương trình
+
+Từ thư mục gốc repository, sau khi cập nhật cùng phiên bản code trên ba máy:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\scripts\start-dashboard.ps1
+```
+
+Không dùng `-NoBuild` ở lần đầu sau cập nhật. Để build bản mới, đóng các chương trình đang dùng DLL bản cũ trước. Không cần đóng dịch vụ SQL Server.
+
+## Theo dõi cụm LAN đang chạy
+
+1. Chọn tab **LAN · ba máy**.
+2. Chọn **Cụm hiện tại · chỉ theo dõi**, bấm **Kết nối**.
+3. Dashboard đọc membership từ `config/lan/s3.json` và pin từ `config/lan/secrets-client-pins.json`. Kiểm tra IP/TLS của cả nhóm còn khớp cấu hình này.
+4. Bảng hiển thị địa chỉ, role, SQL, epoch/leader, LocalApplied/Stable/lag; lỗi kết nối được ghi rõ, số liệu cũ không bị coi là trạng thái mới.
+5. **Mở quầy** mở client trên máy Dashboard để kết nối cụm LAN. **Tài khoản / Copy** dùng tài khoản LAN được cài tại `data/tls-lan-20261203/account.json` (nếu có).
+6. **Ngắt theo dõi** hoặc đóng Dashboard chỉ đóng client do màn hình mở và ngắt theo dõi; không dừng server của các bạn, không thay đổi SQL, không cấp Primary.
+
+Chế độ này không cần agent và không bật hook gây lỗi lên DB LAN đang dùng.
+
+## Chuẩn bị bộ demo LAN có điều khiển
+
+Làm một lần cho mỗi bộ IP/chứng thư. Chỉ một máy giữ vai trò điều phối.
+
+1. Trên tab LAN, điền IP S1, S2, S3 (mặc định đọc cấu hình LAN). Bấm **Tạo bộ demo LAN**, chọn thư mục lưu ngoài repository.
+2. Chương trình tạo thư mục session với `controller/`, `S1/`, `S2/`, `S3/`. Thao tác này chỉ tạo file, chưa tạo database hay mở Host.
+3. Giữ `controller/` trên máy điều phối. Chuyển riêng `S1/` cho Huy, `S2/` cho Khoa, `S3/` cho Quân. Mỗi gói chỉ chứa private key của node đó; khóa operator chỉ có ở controller.
+4. Mỗi máy cần .NET 10, SQL Server instance `SQLEXPRESS` đang chạy và cùng mã nguồn. Dừng Host LAN cũ trên chính máy đó nếu đang chiếm địa chỉ/cổng client 9001 hoặc peer 9100. Agent từ chối khi cổng đang bị chiếm; không tự dừng tiến trình khác.
+5. Mở firewall trên mỗi máy bằng PowerShell Administrator, giới hạn vào IP ba thành viên. Ví dụ (thay IP đúng bộ đang dùng):
+
+```powershell
+$members=@('10.251.30.123','10.251.30.127','10.251.30.125')
+New-NetFirewallRule -DisplayName 'DE6 LAN Dashboard demo' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 9001,9100,9200 -RemoteAddress $members
+```
+
+6. Trên mỗi máy mở một PowerShell thường từ thư mục repository. Giữ terminal agent này mở:
+
+Máy Huy:
+
+```powershell
+.\scripts\start-lan-agent.ps1 -NodeId 1 -PackagePath 'C:\De6Lan\S1'
+```
+
+Máy Khoa:
+
+```powershell
+.\scripts\start-lan-agent.ps1 -NodeId 2 -PackagePath 'C:\De6Lan\S2'
+```
+
+Máy Quân:
+
+```powershell
+.\scripts\start-lan-agent.ps1 -NodeId 3 -PackagePath 'C:\De6Lan\S3'
+```
+
+Thay `PackagePath` bằng nơi thực tế đã copy. Script tự cập nhật đường dẫn file theo máy nhận; không cần giống đường dẫn máy điều phối. Lần sau có thể dùng `-NoBuild` nếu code không đổi. Agent chỉ nghe trên IP node được chỉ định, cổng 9200, bắt buộc mTLS và đúng pin operator.
+
+7. Trên Dashboard chọn **Bộ demo LAN · điều khiển qua agent**, chọn file `controller/profile.json`, bấm **Kết nối**. Log phải có READY cho đủ ba agent.
+
+Có thể xuất bộ qua dòng lệnh với IP trong cấu hình LAN:
+
+```powershell
+.\scripts\prepare-lan-demo.ps1
+```
+
+## Chạy ca và demo lại
+
+1. Chọn T07/T08/T10/T11/T16/T17/T18/T20/T22/T29, bấm **Chuẩn bị ca mới**.
+2. Dashboard kiểm tra cả ba agent cùng session và cùng source hash. Mỗi agent tạo đúng một DB mới trên SQL local của máy mình: `De6_DemoLan_<CaseProfileId>_S1/S2/S3`. Mỗi ca có DatasetId nghiệp vụ mới để tách pending/cache của lượt cũ. Session mTLS của agent giữ ổn định. DB của những lượt trước được giữ nguyên.
+3. Ba Host được mở ở RECOVERING. Bấm **Xác nhận & cấp quyền** rồi Yes để bootstrap bộ seed mới. S3 ban đầu là Primary.
+4. Bấm **Chạy bước kế tiếp**, quan sát bảng/log. Các bước promotion vẫn yêu cầu operator xác nhận và có bằng chứng đã dừng writer cũ; timeout mạng không được coi là fence.
+5. **Mở quầy** mở một trong ba client trên máy điều phối. Tài khoản A/B/C của bộ demo nằm ở **Tài khoản / Copy**, khác với tài khoản của cụm LAN cũ. Khi chạy ca tự động không nhập thêm giao dịch tay vì oracle cần dữ liệu riêng của ca.
+6. Xem **Báo cáo** sau khi đủ bước. Worker T17, SQL và bằng chứng dừng tiến trình được lấy từ agent trên máy tương ứng, không đọc đường dẫn từ xa như file local.
+7. Bấm **Dừng ca LAN** (hoặc **Hủy và dừng** khi bước đang chạy). Chương trình gỡ hook có thể truy cập, dừng Host/worker của đúng ca, xác minh trạng thái từ ba agent. Agent và DB được giữ lại. Nếu mất liên lạc, báo chưa xác minh dừng sạch; không giả định server đã tắt.
+8. Muốn dữ liệu sạch để demo lại: sau khi dừng ca, chọn ca rồi **Chuẩn bị ca mới**. Ba DB mới bắt đầu từ seed, không DELETE/TRUNCATE hoặc xóa DB cũ. Không cần chuyển gói agent lần nữa nếu IP/TLS/code không đổi.
+
+Đóng Dashboard đang điều khiển một ca thực hiện quy trình hủy/dừng ca. Dừng hẳn các agent bằng Ctrl+C tại terminal trên từng máy. Request/RunId/checkpoint và báo cáo ca bị ngắt được giữ lại; dùng **Tiếp tục phục hồi** trong phiên Dashboard khi recovery lỗi và cụm còn hoạt động, không đổi request để bỏ qua checkpoint.
+
+## Kết quả và phạm vi
+
+File controller, gói node và profile chứa khóa/mật khẩu; giữ local, không commit. Báo cáo và log ở thư mục session/controller/cases tương ứng; log Host/SQL/worker trên từng máy nằm trong package/cases của máy đó. Thu thập cả ba khi nghiệm thu.
+
+Report ghi mode LAN; topology vật lý không tự suy ra chỉ từ địa chỉ IP. Bộ kiểm thử `De6.Demo.Lan.Tests` chạy ba agent/thư mục riêng trên ba IP loopback, ghi rõ cùng máy/cùng SQL instance. Kết quả này kiểm tra đường giao thức và SQL, không thay thế kiểm thử ba laptop trên Wi-Fi/LAN thật.
+
+```powershell
+dotnet tests/integration/De6.Demo.Lan.Tests/bin/Release/net10.0/De6.Demo.Lan.Tests.dll --approve-primary --repository .
+```
+
+Kiểm thử mặc định dùng 127.0.0.21/22/23 với cổng client 19001, peer 19100, agent 19200 để không chiếm cổng của cụm local đang mở. Nó tạo DB mới, giữ DB cũ.

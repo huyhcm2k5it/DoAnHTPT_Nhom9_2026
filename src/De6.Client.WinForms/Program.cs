@@ -42,7 +42,7 @@ internal static class Program
 
     private static int RunClient(ClientOptions options, bool demo)
     {
-        string root = RepositoryRoot.Find();
+        string root = Environment.GetEnvironmentVariable("DE6_CLIENT_RUNTIME_ROOT") ?? RepositoryRoot.Find();
         SimulatedFaults? faults = demo ? new() : null;
         ClientRouteManager? routes = null;
         using LoginForm login = new(options.ClientId, options.OwnerId, demo, async (user, password, token) =>

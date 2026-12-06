@@ -410,7 +410,10 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
             {
                 throw new InvalidOperationException("Persisted authority is neither the run's old authority nor its exact read-back authority.");
             }
-            if (_electionCandidateId is { } electionCandidate && electionCandidate != manifest.NewAuthority.LeaderId)
+            // Rejoin restores the audited source's existing authority; it does not promote
+            // the candidate remembered before Freeze. Keep candidate checks for other runs.
+            if (manifest.Kind != RecoveryRunKind.Rejoin &&
+                _electionCandidateId is { } electionCandidate && electionCandidate != manifest.NewAuthority.LeaderId)
                 throw new InvalidOperationException("The verified manifest candidate differs from the local election result.");
 
             _role = manifest.NewAuthority.LeaderId == _nodeId ? ServingRole.PrimaryReady : ServingRole.BackupReady;

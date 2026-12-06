@@ -35,6 +35,10 @@ internal sealed class RecoveryAdminDispatcher(HostPersistence persistence,
                 reply = RecoveryWire.Element(new { status = "REJECTED", error = e.Message });
             }
             finally { _gate.Release(); }
+            // Outside _gate so the operator can release the hook while this reply is paused.
+            if (DemoFaults.Enabled && request.Payload.GetProperty("type").GetString() == "ADMIN_STAGE" &&
+                reply.GetProperty("status").GetString() == "OK")
+                await DemoFaults.HitAsync("AfterRecoveryStage", request.Payload.GetProperty("runId").GetGuid(), null, token);
             var response = new ClientEnvelope(1, request.DatasetId, Guid.NewGuid(), request.CorrelationId,
                 Control.Snapshot.NodeId, reply, request.RequestId);
             await channel.WriteFrameAsync(WireCodec.SerializeEnvelope(response), token);
@@ -44,6 +48,7 @@ internal sealed class RecoveryAdminDispatcher(HostPersistence persistence,
     private async Task<JsonElement> DispatchAsync(JsonElement p, string operatorId, CancellationToken token)
     {
         string action = p.GetProperty("type").GetString()!;
+        if (action.StartsWith("ADMIN_DEMO_", StringComparison.Ordinal)) return DemoFaults.Control(p);
         Guid run = p.GetProperty("runId").GetGuid();
         if (action == "ADMIN_FREEZE" && Control.Snapshot.Role is
             (ServingRole.PrimaryReady or ServingRole.BackupReady or ServingRole.BackupUnavailable))

@@ -141,6 +141,8 @@ public sealed class PeerRequestDispatcher
                     entry,
                     cancellationToken).ConfigureAwait(false);
 
+                if (DemoFaults.Enabled && await DemoFaults.HitAsync("Ack", BookingEventCodec.Decode(entry).RequestId, peerIdentity.NodeId, cancellationToken).ConfigureAwait(false))
+                    throw new IOException("Demo ACK dropped after durable Apply.");
                 return WireCodec.CreateAckAppliedPayloadJson("OK", receipt);
             }
             catch (StoreRejectedException ex)

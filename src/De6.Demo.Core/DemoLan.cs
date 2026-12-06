@@ -1,0 +1,164 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using De6.Booking.Persistence;
+using De6.Contracts;
+using Microsoft.Data.SqlClient;
+
+namespace De6.Demo;
+
+public static class DemoLan
+{
+    public static string EvidenceRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Phân tán", "LanDemo");
+    public static bool IsId(string value) => value.Length == 12 && value.All(Uri.IsHexDigit);
+    public static void Validate(DemoProfile p, string path)
+    {
+        if (p.DatasetId == Guid.Empty || !IsId(p.ProfileId) || p.Nodes.Length != 3 ||
+            !p.Nodes.Select(n => n.Id).Order().SequenceEqual(new[] { 1, 2, 3 }) ||
+            !Path.GetFullPath(p.Path).Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Invalid demo profile identity.");
+        if (p.Mode is not ("LOCAL" or "LAN" or "LAN_NODE" or "LAN_MONITOR")) throw new InvalidDataException("Unknown demo mode.");
+        foreach (var n in p.Nodes)
+        {
+            if (!IPAddress.TryParse(n.Host, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
+                ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.Broadcast) || ip.GetAddressBytes()[0] >= 224 ||
+                new[] { n.ClientPort, n.PeerPort, n.AgentPort }.Any(v => v is < 1024 or > 65535)) throw new InvalidDataException("Use concrete IPv4 endpoints and valid ports.");
+            if (p.Mode == "LOCAL" && (!IPAddress.IsLoopback(ip) || n.Database != $"De6_DemoCtl_{p.ProfileId}_S{n.Id}")) throw new InvalidDataException("Invalid local isolation.");
+            if (p.Mode is "LAN" or "LAN_NODE" && n.Database != $"De6_DemoLan_{p.ProfileId}_S{n.Id}") throw new InvalidDataException("Invalid LAN isolation.");
+        }
+        var endpoints = p.Nodes.SelectMany(n => new[] { (n.Host, n.ClientPort), (n.Host, n.PeerPort), (n.Host, n.AgentPort) }).ToArray();
+        if (endpoints.Distinct().Count() != 9) throw new InvalidDataException("Demo endpoints overlap.");
+        if (p.Mode != "LAN_MONITOR" && !p.EnableFaults) throw new InvalidDataException("Controlled demo profile must explicitly enable faults.");
+        if (p.Mode == "LAN_MONITOR" && p.EnableFaults) throw new InvalidDataException("Monitor profile cannot authorize faults.");
+        if (p.Mode is "LAN" or "LAN_NODE" && (p.LanSessionId is null || !IsId(p.LanSessionId))) throw new InvalidDataException("LAN session identity required.");
+        if (p.Mode is "LAN" or "LAN_NODE" && p.ProfileId != p.LanSessionId && (p.AgentDatasetId is null || p.AgentDatasetId == Guid.Empty || p.AgentDatasetId == p.DatasetId)) throw new InvalidDataException("Each LAN case requires a new business dataset and a separate agent session.");
+        if (p.Mode == "LAN_NODE" && (p.LocalNodeId is null or < 1 or > 3 || p.SqlServer != @"lpc:.\SQLEXPRESS")) throw new InvalidDataException("LAN agent requires one node and local SQL.");
+        if (p.Nodes.Any(n => n.Pin.Length != 64 || !n.Pin.All(Uri.IsHexDigit))) throw new InvalidDataException("Missing server certificate pin.");
+        if (p.Mode != "LAN_MONITOR" && (p.AdminPin.Length != 64 || !p.AdminPin.All(Uri.IsHexDigit) || p.Nodes.Any(n => n.Pin == p.AdminPin))) throw new InvalidDataException("Operator certificate must be distinct from node certificates.");
+    }
+
+    // Produces files only. SQL is created on each node, on explicit Prepare case.
+    public static DemoProfile Export(string repository, string root, NodeEndpoint[] endpoints, int agentPort = 9200)
+    {
+        var id = Guid.NewGuid().ToString("N")[..12]; var dataset = Guid.NewGuid();
+        var session = Path.GetFullPath(Path.Combine(root, id)); var controller = Path.Combine(session, "controller"); Directory.CreateDirectory(controller);
+        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        var accounts = new[] { "A", "B", "C" }.ToDictionary(x => x, _ => Convert.ToHexString(RandomNumberGenerator.GetBytes(12)));
+        if (endpoints.Length != 3 || !endpoints.Select(n => n.NodeId).Order().SequenceEqual(new[] { 1, 2, 3 })) throw new ArgumentException("Exactly three endpoints required.");
+        var nodes = endpoints.OrderBy(n => n.NodeId).Select(n => new DemoNode(n.NodeId, n.Host, n.ClientPort, n.PeerPort, agentPort, $"De6_DemoLan_{id}_S{n.NodeId}",
+            Path.Combine(controller, $"s{n.NodeId}.json"), Path.Combine(controller, $"c{n.NodeId}.json"), "", "", new string('0', 64))).ToArray();
+        var p = new DemoProfile(dataset, id, controller, Path.GetFullPath(repository), @"lpc:.\SQLEXPRESS", password, Path.Combine(controller, "operator.pfx"), new string('1', 64), accounts, nodes, true, "LAN", null, id);
+        Validate(p, p.Path); // Reject unsafe addresses/port overlap before generating keys.
+        p = p with { AdminPin = Certificate("de6-lan-operator", p.AdminCertificate, password, null) };
+        var hashed = accounts.Select(pair => { var salt = RandomNumberGenerator.GetBytes(16); return new { username = pair.Key, ownerId = pair.Key, salt = Convert.ToBase64String(salt), passwordHash = Convert.ToBase64String(Rfc2898DeriveBytes.Pbkdf2(pair.Value, salt, 600000, HashAlgorithmName.SHA256, 32)) }; }).ToArray();
+        foreach (var n in nodes)
+        {
+            var package = Path.Combine(session, $"S{n.Id}"); Directory.CreateDirectory(package);
+            var certificate = Path.Combine(package, $"s{n.Id}.pfx"); var pin = Certificate("de6-lan-s" + n.Id, certificate, password, n.Host);
+            nodes[n.Id - 1] = n with { Certificate = certificate, Pin = pin };
+        }
+        p = p with { Nodes = nodes }; WriteConfigs(p); DemoJson.Save(p.Path, p);
+        foreach (var n in nodes)
+        {
+            var package = Path.GetDirectoryName(n.Certificate)!;
+            var copy = Rebase(p, package, repository, "LAN_NODE", n.Id);
+            DemoJson.Save(copy.Nodes[n.Id - 1].TlsConfig, new
+            {
+                certificatePath = copy.Nodes[n.Id - 1].Certificate,
+                peerPins = nodes.Where(x => x.Id != n.Id).ToDictionary(x => x.Id, x => x.Pin),
+                accounts = hashed,
+                adminPins = new Dictionary<string, string> { { "demo-operator", p.AdminPin } }
+            });
+            WriteConfigs(copy); DemoJson.Save(copy.Path, copy);
+            File.WriteAllText(Path.Combine(package, "README.txt"), $"Node S{n.Id}. Copy ONLY this S{n.Id} folder to that machine. From its repository run:\n.\\scripts\\start-lan-agent.ps1 -NodeId {n.Id} -PackagePath \"<path to this folder>\"\nSQL remains local. Agent TCP {n.AgentPort}; client {n.ClientPort}; peer {n.PeerPort}. Allow these ports from the three configured IPs only. No database is deleted.\n");
+        }
+        DemoSourceVersion.Capture(repository, Path.Combine(controller, "source-manifest.json"));
+        return p;
+    }
+    public static DemoProfile Install(string profilePath, string repository, int nodeId)
+    {
+        var raw = DemoJson.Read<DemoProfile>(profilePath);
+        if (raw.Mode != "LAN_NODE" || raw.LocalNodeId != nodeId) throw new InvalidDataException("Package belongs to a different node.");
+        var p = Rebase(raw, Path.GetDirectoryName(Path.GetFullPath(profilePath))!, repository, "LAN_NODE", nodeId);
+        Validate(p, p.Path);
+        var own = p.Nodes[nodeId - 1];
+        using var cert = X509CertificateLoader.LoadPkcs12FromFile(own.Certificate, p.Password, X509KeyStorageFlags.UserKeySet);
+        if (cert.GetCertHashString(HashAlgorithmName.SHA256) != own.Pin) throw new InvalidDataException("Node certificate differs from manifest.");
+        var tls = DemoJson.Read<JsonElement>(own.TlsConfig);
+        DemoJson.Save(own.TlsConfig, new { certificatePath = own.Certificate, peerPins = tls.GetProperty("peerPins"), accounts = tls.GetProperty("accounts"), adminPins = tls.GetProperty("adminPins") });
+        WriteConfigs(p); DemoJson.Save(p.Path, p); return p;
+    }
+    private static DemoProfile Rebase(DemoProfile p, string root, string repository, string mode, int nodeId) => p with
+    {
+        Root = Path.GetFullPath(root),
+        Repository = Path.GetFullPath(repository),
+        Mode = mode,
+        LocalNodeId = nodeId,
+        AdminCertificate = Path.Combine(root, "operator.pfx"),
+        Nodes = p.Nodes.Select(n => n with { ServerConfig = Path.Combine(root, $"s{n.Id}.json"), ClientConfig = Path.Combine(root, $"c{n.Id}.json"), TlsConfig = Path.Combine(root, $"tls-s{n.Id}.json"), Certificate = Path.Combine(root, $"s{n.Id}.pfx") }).ToArray()
+    };
+    public static DemoProfile CreateCase(DemoProfile session)
+    {
+        if (session.Mode != "LAN" || session.ProfileId != session.LanSessionId) throw new InvalidOperationException("Select the LAN controller session, not a previous case.");
+        var id = Guid.NewGuid().ToString("N")[..12]; var root = Path.Combine(session.Root, "cases", id);
+        var p = CaseProfile(session, id, root, Guid.NewGuid()); WriteConfigs(p); DemoJson.Save(p.Path, p);
+        DemoSourceVersion.Capture(p.Repository, Path.Combine(root, "source-manifest.json")); return p;
+    }
+    private static DemoProfile CaseProfile(DemoProfile session, string id, string root, Guid dataset) => session with
+    {
+        ProfileId = id,
+        Root = root,
+        DatasetId = dataset,
+        AgentDatasetId = session.DatasetId,
+        Nodes = session.Nodes.Select(n => n with { Database = $"De6_DemoLan_{id}_S{n.Id}", ServerConfig = Path.Combine(root, $"s{n.Id}.json"), ClientConfig = Path.Combine(root, $"c{n.Id}.json") }).ToArray()
+    };
+    public static async Task<DemoProfile> PrepareNodeCase(DemoProfile session, string id, Guid dataset, CancellationToken token)
+    {
+        if (session.Mode != "LAN_NODE" || !IsId(id) || dataset == Guid.Empty || dataset == session.DatasetId) throw new InvalidDataException("Invalid node case.");
+        var root = Path.Combine(session.Root, "cases", id); var path = Path.Combine(root, "profile.json");
+        var p = CaseProfile(session, id, root, dataset);
+        var own = p.Nodes.Single(n => n.Id == p.LocalNodeId);
+        // A durable profile is the ownership record for retrying a partially created NEW database.
+        if (File.Exists(path))
+        {
+            var existing = DemoProfile.Load(path);
+            if (existing.DatasetId != p.DatasetId || existing.LanSessionId != p.LanSessionId || existing.LocalNodeId != p.LocalNodeId) throw new InvalidDataException("Existing case identity differs.");
+        }
+        await using var master = new SqlConnection(DemoProfile.Connection(p.SqlServer, "master")); await master.OpenAsync(token);
+        using var check = new SqlCommand("SELECT DB_ID(@name)", master); check.Parameters.AddWithValue("@name", own.Database);
+        bool exists = await check.ExecuteScalarAsync(token) != DBNull.Value;
+        if (exists && !File.Exists(path)) throw new InvalidOperationException("Refusing an unowned existing database.");
+        WriteConfigs(p); DemoJson.Save(path, p);
+        if (!exists) { using var create = new SqlCommand($"CREATE DATABASE [{own.Database}]", master); await create.ExecuteNonQueryAsync(token); }
+        await new SqlDatabaseBootstrap(DemoProfile.Connection(p.SqlServer, own.Database)).InitializeAsync(p.DatasetId, own.Id, token);
+        return p;
+    }
+    public static DemoProfile Existing(string repository)
+    {
+        var config = ConfigurationFile.ReadServer(Path.Combine(repository, "config", "lan", "s3.json"));
+        var pins = DemoJson.Read<Dictionary<int, string>>(Path.Combine(repository, "config", "lan", "secrets-client-pins.json"));
+        var id = Guid.NewGuid().ToString("N")[..12]; var root = Path.Combine(EvidenceRoot, "monitor", id);
+        var accounts = new Dictionary<string, string>(); var accountPath = Path.Combine(repository, "data", "tls-lan-20261203", "account.json");
+        if (File.Exists(accountPath)) { var a = DemoJson.Read<JsonElement>(accountPath); accounts[a.GetProperty("username").GetString()!] = a.GetProperty("password").GetString()!; }
+        var nodes = config.Nodes.Select(n => new DemoNode(n.NodeId, n.Host, n.ClientPort, n.PeerPort, 9200, "existing-lan", Path.Combine(repository, "config", "lan", $"s{n.NodeId}.json"), Path.Combine(repository, "config", "lan", $"c{n.NodeId}.json"), "", "", pins[n.NodeId])).ToArray();
+        var p = new DemoProfile(config.DatasetId, id, root, repository, @"lpc:.\SQLEXPRESS", "", "", "", accounts, nodes, false, "LAN_MONITOR");
+        Validate(p, p.Path); DemoJson.Save(p.Path, p); DemoJson.Save(Path.Combine(root, "client-pins.json"), pins); return p;
+    }
+    public static void WriteConfigs(DemoProfile p)
+    {
+        var endpoints = p.Nodes.Select(n => new NodeEndpoint(n.Id, n.Host, n.ClientPort, n.PeerPort)).ToArray();
+        foreach (var n in p.Nodes)
+        {
+            DemoJson.Save(n.ServerConfig, new ServerOptions(n.Id, p.DatasetId, endpoints, $"data/servers/s{n.Id}", new(p.SqlServer, n.Database)));
+            DemoJson.Save(n.ClientConfig, new ClientOptions(n.Id, ((char)('A' + n.Id - 1)).ToString(), p.DatasetId, endpoints, $"data/clients/c{n.Id}"));
+        }
+        DemoJson.Save(Path.Combine(p.Root, "client-pins.json"), p.Nodes.ToDictionary(n => n.Id, n => n.Pin));
+    }
+    private static string Certificate(string name, string path, string password, string? host)
+    {
+        using var key = RSA.Create(2048); var request = new CertificateRequest("CN=" + name, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        if (host is not null) { var san = new SubjectAlternativeNameBuilder(); san.AddIpAddress(IPAddress.Parse(host)); request.CertificateExtensions.Add(san.Build()); }
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(30));
+        File.WriteAllBytes(path, certificate.Export(X509ContentType.Pfx, password)); return certificate.GetCertHashString(HashAlgorithmName.SHA256);
+    }
+}

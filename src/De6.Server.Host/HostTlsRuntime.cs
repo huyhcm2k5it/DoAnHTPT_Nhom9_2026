@@ -268,6 +268,9 @@ internal static class HostTlsRuntime
 
         public async Task<ClientEnvelope> ExchangeAsync(object payload, CancellationToken cancellationToken)
         {
+            if (JsonSerializer.SerializeToElement(payload).GetProperty("type").GetString() == WireMessageTypes.Heartbeat &&
+                await DemoFaults.HitAsync("Heartbeat", null, TargetNodeId, cancellationToken).ConfigureAwait(false))
+                throw new IOException("Demo heartbeat dropped.");
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(TimeSpan.FromSeconds(5));
             await using var tls = await TlsClientConnector.ConnectAsync(endpoint.Host, endpoint.PeerPort, pin,
@@ -288,6 +291,8 @@ internal static class HostTlsRuntime
         public async Task<PeerAppendResponse> SendAppendApplyDetailedAsync(PersistedEvent persistedEvent, TimeSpan timeout,
             CancellationToken cancellationToken)
         {
+            if (DemoFaults.Enabled && await DemoFaults.HitAsync("Append", BookingEventCodec.Decode(persistedEvent).RequestId, TargetNodeId, cancellationToken).ConfigureAwait(false))
+                throw new IOException("Demo APPEND dropped.");
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(timeout);
             await using var tls = await TlsClientConnector.ConnectAsync(endpoint.Host, endpoint.PeerPort, pin,

@@ -1,0 +1,29 @@
+namespace De6.Demo.Dashboard;
+
+internal static class Program
+{
+    [STAThread]
+    static void Main(string[] args)
+    {
+        ApplicationConfiguration.Initialize();
+        int repoIndex = Array.IndexOf(args, "--repository");
+        string repo = repoIndex >= 0 && repoIndex + 1 < args.Length ? Path.GetFullPath(args[repoIndex + 1]) : Directory.GetCurrentDirectory();
+        if (!File.Exists(Path.Combine(repo, "DoAnHTPT_Nhom9_2026.sln"))) { MessageBox.Show("Mở dashboard bằng scripts/start-dashboard.ps1 hoặc truyền --repository <repo>."); return; }
+        var form = new DashboardForm(repo);
+        int lanSmoke = Array.IndexOf(args, "--lan-ui-smoke");
+        if (lanSmoke >= 0)
+        {
+            int evidence = Array.IndexOf(args, "--ui-evidence");
+            if (lanSmoke + 1 >= args.Length || evidence < 0 || evidence + 1 >= args.Length || !args.Contains("--approve-primary")) return;
+            var folder = Path.GetFullPath(args[evidence + 1]); Directory.CreateDirectory(folder);
+            form.Shown += async (_, _) => { try { await form.RunLanSmoke(args[lanSmoke + 1], folder); } catch (Exception ex) { Environment.ExitCode = 1; De6.Demo.DemoJson.Save(Path.Combine(folder, "ui-error.json"), new { error = ex.ToString() }); } finally { form.Close(); } };
+        }
+        int smoke = Array.IndexOf(args, "--ui-smoke");
+        if (smoke >= 0)
+        {
+            if (smoke + 1 >= args.Length || !args.Contains("--approve-primary")) return;
+            form.Shown += async (_, _) => { try { await form.RunSmoke(args[smoke + 1]); } catch (Exception ex) { Environment.ExitCode = 1; De6.Demo.DemoJson.Save(Path.Combine(args[smoke + 1], "ui-error.json"), new { error = ex.ToString() }); } finally { form.Close(); } };
+        }
+        Application.Run(form);
+    }
+}
