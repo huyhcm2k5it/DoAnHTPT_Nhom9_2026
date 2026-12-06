@@ -346,6 +346,8 @@ public sealed class CommandCoordinator : ICommandCoordinator
                 return;
             }
 
+            await DemoFaults.HitAsync("BeforeReplication", cmd.Identity.RequestId, null, _cts.Token).ConfigureAwait(false);
+
             // 4. Synchronous Replication to Backup (Quorum 2/3)
             AppliedReceipt? receipt;
             try

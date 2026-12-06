@@ -70,6 +70,11 @@ public sealed class ClientRequestDispatcher
             }
 
             var replyPayload = await DispatchAsync(request, session, s => session = s, cancellationToken).ConfigureAwait(false);
+            if (request.RequestId is not null && replyPayload.Contains("\"FINAL\"", StringComparison.Ordinal))
+            {
+                if (await DemoFaults.HitAsync("BeforeFinalResponse", request.RequestId, null, cancellationToken).ConfigureAwait(false))
+                    throw new IOException("Demo response dropped.");
+            }
             var replyEnv = CreateReplyEnvelope(request, replyPayload);
             await channel.WriteFrameAsync(WireCodec.SerializeEnvelope(replyEnv), cancellationToken).ConfigureAwait(false);
         }
@@ -122,7 +127,7 @@ public sealed class ClientRequestDispatcher
             int leaderId = snap.AcceptedAuthority?.LeaderId ?? _control.LeaderId;
             var runtime = (_coordinator as CommandCoordinator)?.RuntimeStatus;
             return JsonSerializer.Serialize(new { status = "OK", nodeId = _nodeId, datasetId = _datasetId, role,
-                epoch, acceptedLeaderId = leaderId, sqlHealthy = _sqlHealthy(), localAppliedIndex = snap.LastAppliedIndex,
+                epoch, electionCandidateId = snap.ElectionCandidateId, acceptedLeaderId = leaderId, sqlHealthy = _sqlHealthy(), localAppliedIndex = snap.LastAppliedIndex,
                 stableIndex = snap.StableIndex, followerLag = _followerLag(), blockReason = snap.BlockReason,
                 queueDepth = runtime?.QueueDepth, replicationRetryCount = runtime?.ReplicationRetryCount,
                 pendingReplication = runtime?.PendingRequestId is not null });
@@ -137,6 +142,7 @@ public sealed class ClientRequestDispatcher
         // 3. GET_SEATS
         if (type == WireMessageTypes.GetSeats)
         {
+            DemoFaults.Observe("ReadSeats", request.CorrelationId);
             try
             {
                 var seats = await _coordinator.GetSeatsAsync(cancellationToken).ConfigureAwait(false);

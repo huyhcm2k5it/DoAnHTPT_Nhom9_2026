@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../De6.Booking.Persistence/De6.Booking.Persistence.csproj" />
+    <ProjectReference Include="../De6.Client.Sdk/De6.Client.Sdk.csproj" />
+    <ProjectReference Include="../De6.Transport.Tcp/De6.Transport.Tcp.csproj" />
+  </ItemGroup>
+</Project>

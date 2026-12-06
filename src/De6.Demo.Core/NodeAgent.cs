@@ -1,0 +1,193 @@
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using De6.Booking.Persistence;
+using De6.Contracts;
+using De6.Transport.Tcp;
+using Microsoft.Data.SqlClient;
+
+namespace De6.Demo;
+
+public sealed class NodeAgent
+{
+    private readonly DemoProfile profile;
+    private readonly int nodeId;
+    private readonly DemoNode node;
+    private DemoProfile activeProfile;
+    public NodeAgent(DemoProfile profile, int nodeId)
+    {
+        this.profile = profile; this.nodeId = nodeId; node = profile.Nodes.Single(n => n.Id == nodeId); activeProfile = profile;
+    }
+    private string? sourceSha256;
+    private readonly SemaphoreSlim gate = new(1, 1);
+    private DemoProcess? host, worker;
+    private readonly CancellationTokenSource stop = new();
+    public async Task Run(CancellationToken token)
+    {
+        if (profile.Mode == "LAN_NODE")
+        {
+            if (profile.LocalNodeId != nodeId) throw new InvalidDataException("Package node mismatch.");
+            var source = Path.Combine(profile.Root, "agent-source.json"); DemoSourceVersion.Capture(profile.Repository, source);
+            sourceSha256 = DemoJson.Read<JsonElement>(source).GetProperty("sourceSha256").GetString();
+        }
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, stop.Token);
+        using var cert = X509CertificateLoader.LoadPkcs12FromFile(node.Certificate, profile.Password, X509KeyStorageFlags.UserKeySet);
+        using var listener = new TcpListener(IPAddress.Parse(node.Host), node.AgentPort); listener.Start();
+        var tasks = new List<Task>();
+        try
+        {
+            while (!linked.IsCancellationRequested)
+            {
+                tasks.RemoveAll(t => t.IsCompleted); if (tasks.Count >= 32) { await Task.WhenAny(tasks); continue; }
+                var tcp = await listener.AcceptTcpClientAsync(linked.Token); tasks.Add(Handle(tcp, cert, linked.Token));
+            }
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
+        finally
+        {
+            linked.Cancel(); await Task.WhenAll(tasks);
+            if (worker is not null) { await worker.Stop(); worker.Dispose(); }
+            if (host is not null) { await host.Stop(); host.Dispose(); }
+        }
+    }
+    private async Task Handle(TcpClient tcp, X509Certificate2 cert, CancellationToken token)
+    {
+        using (tcp)
+        using (var ssl = new SslStream(tcp.GetStream(), false, (_, c, _, _) => c is X509Certificate2 presented &&
+            Convert.ToHexString(SHA256.HashData(presented.RawData)) == profile.AdminPin &&
+            DateTime.UtcNow >= presented.NotBefore.ToUniversalTime() && DateTime.UtcNow < presented.NotAfter.ToUniversalTime()))
+        {
+            try
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token); deadline.CancelAfter(TimeSpan.FromSeconds(20));
+                await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+                {
+                    ServerCertificate = cert,
+                    ClientCertificateRequired = true,
+                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
+                }, deadline.Token);
+                await using var channel = new StreamFrameChannel(ssl, leaveOpen: true);
+                var request = WireCodec.DeserializeEnvelope(await channel.ReadFrameAsync(deadline.Token));
+                if (request.DatasetId != profile.DatasetId || request.ProtocolVersion != 1 || request.SenderId != 0) throw new UnauthorizedAccessException();
+                JsonElement reply;
+                await gate.WaitAsync(deadline.Token);
+                try { reply = await Dispatch(request.Payload, deadline.Token); }
+                catch (Exception ex) { reply = DemoJson.Element(new { status = "ERROR", error = ex.GetType().Name, detail = ex is InvalidOperationException or InvalidDataException ? ex.Message : "Agent operation failed; inspect local evidence." }); }
+                finally { gate.Release(); }
+                var response = new ClientEnvelope(1, profile.DatasetId, Guid.NewGuid(), request.CorrelationId, nodeId, reply, request.RequestId);
+                await channel.WriteFrameAsync(WireCodec.SerializeEnvelope(response), deadline.Token);
+            }
+            catch (Exception ex) when (ex is IOException or AuthenticationException or OperationCanceledException or SocketException or InvalidDataException or UnauthorizedAccessException)
+            { Console.Error.WriteLine("Agent connection closed: " + ex.GetType().Name); }
+        }
+    }
+    private async Task<JsonElement> Dispatch(JsonElement p, CancellationToken token)
+    {
+        string type = p.GetProperty("type").GetString()!;
+        if (profile.Mode == "LAN_NODE" && type is not ("STATUS" or "PREPARE_CASE"))
+        {
+            if (!p.TryGetProperty("caseProfileId", out var caseId) || caseId.GetString() != activeProfile.ProfileId || activeProfile.ProfileId == profile.ProfileId ||
+               !p.TryGetProperty("caseDatasetId", out var caseDataset) || caseDataset.GetGuid() != activeProfile.DatasetId)
+                throw new InvalidOperationException("Command does not own the active LAN case.");
+        }
+        switch (type)
+        {
+            case "STATUS": return DemoJson.Element(new { status = "OK", nodeId, profile.DatasetId, lanSessionId = profile.LanSessionId, activeProfileId = activeProfile.ProfileId, sourceSha256, hostAlive = host?.Alive == true, host = host?.Record, workerAlive = worker?.Alive == true, worker = worker?.Record });
+            case "PREPARE_CASE":
+                if (profile.Mode != "LAN_NODE") throw new InvalidOperationException("LAN preparation is unavailable on a local agent.");
+                if (host?.Alive == true || worker?.Alive == true) throw new InvalidOperationException("Stop the current owned processes before a new case.");
+                var id = p.GetProperty("caseProfileId").GetString()!;
+                if (!DemoLan.IsId(id) || id == profile.ProfileId) throw new InvalidDataException("Invalid case identity.");
+                var listeners = new List<TcpListener>();
+                try { foreach (var port in new[] { node.ClientPort, node.PeerPort }) { var probe = new TcpListener(IPAddress.Parse(node.Host), port); probe.Start(); listeners.Add(probe); } }
+                finally { foreach (var probe in listeners) probe.Stop(); }
+                activeProfile = await DemoLan.PrepareNodeCase(profile, id, p.GetProperty("caseDatasetId").GetGuid(), token);
+                return DemoJson.Element(new { status = "OK", caseProfileId = id, database = activeProfile.Nodes.Single(n => n.Id == nodeId).Database });
+            case "WORKER_EVIDENCE":
+                var run = p.GetProperty("runId").GetGuid(); if (run == Guid.Empty) throw new InvalidDataException("RunId required.");
+                var evidence = Path.Combine(activeProfile.Root, "workers", run.ToString("N"));
+                var resolved = Path.Combine(evidence, "resolved.json");
+                return DemoJson.Element(new { status = "OK", pendingSaved = File.Exists(Path.Combine(evidence, "pending-saved.json")), resolved = File.Exists(resolved) ? DemoJson.Read<JsonElement>(resolved) : (JsonElement?)null });
+            case "START_HOST":
+                if (profile.Mode == "LAN_NODE" && activeProfile.ProfileId == profile.ProfileId) throw new InvalidOperationException("Prepare a case before starting Host.");
+                if (host?.Alive == true) return DemoJson.Element(new { status = "OK", alreadyRunning = true });
+                host?.Dispose();
+                host = new("dotnet", new[] { activeProfile.Dll("De6.Server.Host"), "--config", activeProfile.Nodes.Single(n => n.Id == nodeId).ServerConfig }, activeProfile.Root,
+                    Path.Combine(activeProfile.Root, $"agent-s{nodeId}", "host-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff")),
+                    new() { { "DE6_HOST_TLS_CONFIG", node.TlsConfig }, { "DE6_TLS_CERTIFICATE_PASSWORD", profile.Password }, { "DE6_DEMO_PROFILE", activeProfile.Path } });
+                return DemoJson.Element(new { status = "OK", process = host.Record });
+            case "STOP_HOST":
+            case "CRASH_HOST":
+                if (host is not null) await host.Stop(); return DemoJson.Element(new { status = "OK", nodeId, caseProfileId = activeProfile.ProfileId, activeProfile.DatasetId, observedUtc = DateTimeOffset.UtcNow, fenced = host?.Alive != true, process = host?.Record });
+            case "START_WORKER":
+                if (worker?.Alive == true) throw new InvalidOperationException("Worker is already running."); worker?.Dispose();
+                var job = p.GetProperty("job").Deserialize<WorkerJob>(DemoJson.Options) ?? throw new InvalidDataException("Missing job.");
+                if (job.RunId == Guid.Empty || job.RequestId == Guid.Empty || job.Seat is < 1 or > 10 || job.Action is not ("Send" or "Resolve")) throw new InvalidDataException("Invalid worker job.");
+                var folder = Path.Combine(activeProfile.Root, "workers", job.RunId.ToString("N")); Directory.CreateDirectory(folder);
+                var jobPath = Path.Combine(folder, "job.json");
+                DemoJson.Save(jobPath, job);
+                worker = new("dotnet", new[] { activeProfile.Dll("De6.Demo.Worker"), "--profile", activeProfile.Path, "--job", jobPath }, activeProfile.Root, Path.Combine(folder, "worker-" + DateTime.UtcNow.ToString("HHmmssfff")));
+                return DemoJson.Element(new { status = "OK", process = worker.Record });
+            case "STOP_WORKER": if (worker is not null) await worker.Stop(); return DemoJson.Element(new { status = "OK" });
+            case "SQL": return await ReadSql(token);
+            case "LOG":
+                var dir = Path.Combine(activeProfile.Root, $"agent-s{nodeId}");
+                var files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.log").OrderByDescending(File.GetLastWriteTimeUtc).Take(2).ToArray() : [];
+                return DemoJson.Element(new
+                {
+                    status = "OK",
+                    logs = files.Select(f =>
+                {
+                    using var stream = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    using var reader = new StreamReader(stream);
+                    return new { name = Path.GetFileName(f), lines = reader.ReadToEnd().Split('\n').TakeLast(100).ToArray() };
+                }).ToArray()
+                });
+            case "SHUTDOWN": if (profile.Mode == "LAN_NODE") throw new InvalidOperationException("Stop this agent from its own terminal."); _ = Task.Run(async () => { await Task.Delay(300); stop.Cancel(); }); return DemoJson.Element(new { status = "OK" });
+            default: throw new InvalidDataException("Unsupported agent command.");
+        }
+    }
+    private async Task<JsonElement> ReadSql(CancellationToken token)
+    {
+        var options = new SqlStoreOptions(DemoProfile.Connection(profile.SqlServer, activeProfile.Nodes.Single(n => n.Id == nodeId).Database), activeProfile.DatasetId, nodeId);
+        var audit = await new SqlBookingStore(options, new InspectionGate()).AuditLocalAsync(token);
+        await using var sql = new SqlConnection(options.ConnectionString); await sql.OpenAsync(token);
+        async Task<List<Dictionary<string, object?>>> Rows(string query)
+        {
+            using var cmd = new SqlCommand(query, sql); await using var reader = await cmd.ExecuteReaderAsync(token);
+            var rows = new List<Dictionary<string, object?>>();
+            while (await reader.ReadAsync(token)) { var row = new Dictionary<string, object?>(); for (int i = 0; i < reader.FieldCount; i++) row[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i); rows.Add(row); }
+            return rows;
+        }
+        var state = await Rows("SELECT NodeId,DatasetId,AcceptedEpoch,AcceptedLeader,LastAppliedIndex,CONVERT(varchar(64),HeadHash,2) AS HeadHash FROM dbo.NodeState");
+        if ((Guid)state.Single()["DatasetId"]! != activeProfile.DatasetId || (int)state.Single()["NodeId"]! != nodeId) throw new InvalidDataException("SQL identity mismatch.");
+        return DemoJson.Element(new
+        {
+            status = "OK",
+            nodeId,
+            database = activeProfile.Nodes.Single(n => n.Id == nodeId).Database,
+            state,
+            audit = new { audit.LocalAppliedIndex, headHash = Convert.ToHexString(audit.HeadHash.Span), digest = Convert.ToHexString(audit.BusinessDigest.Span), audit.MatchesHistory },
+            events = await Rows("SELECT LogIndex,Epoch,WriterId,RequestId,EventId,CONVERT(varchar(64),EventHash,2) AS EventHash FROM dbo.OperationLog ORDER BY LogIndex"),
+            results = await Rows("SELECT RequestId,LogIndex,ResultPayloadBytes FROM dbo.RequestResults ORDER BY LogIndex"),
+            seats = await Rows("SELECT TripId,SeatNo,Status,CurrentReservationId,CurrentOwnerId,VersionIndex FROM dbo.Seats ORDER BY TripId,SeatNo"),
+            tickets = await Rows("SELECT * FROM dbo.Tickets"),
+            reservations = await Rows("SELECT * FROM dbo.Reservations")
+        });
+    }
+    private sealed class InspectionGate : IStoreAccessGate
+    {
+        public IDisposable EnterRecoveryInspection() => new Lease();
+        public IDisposable EnterPrimary(AcceptedAuthority a, long i) => throw new UnauthorizedAccessException();
+        public IDisposable EnterAppend(AuthenticatedPeerAuthority p) => throw new UnauthorizedAccessException();
+        public IDisposable EnterReplay(AuthenticatedPeerIdentity s, RecoveryContext c) => throw new UnauthorizedAccessException();
+        public IDisposable EnterSnapshot(long i) => throw new UnauthorizedAccessException();
+        public IDisposable EnterMaintenance(long i) => throw new UnauthorizedAccessException();
+        public void Block(string reason) { }
+        private sealed class Lease : IDisposable { public void Dispose() { } }
+    }
+}

@@ -24,6 +24,7 @@ if (args.Length == 4 && args[2] == "--recover")
     try { await RecoveryOperator.RunAsync(options, args[3], CancellationToken.None); return 0; }
     catch (Exception exception) { Console.Error.WriteLine($"Recovery stopped; inspect each participant and resume the same RunId: {exception.Message}"); return 1; }
 }
+DemoFaults.Configure(options.DatasetId);
 var control = new ClusterControl(options.NodeId, options.DatasetId);
 var state = control.Snapshot;
 Console.WriteLine($"S{options.NodeId} DatasetId={options.DatasetId:D} Role={state.Role.ToString().ToUpperInvariant()} ServingEnabled={state.ServingEnabled.ToString().ToLowerInvariant()} StableIndex={state.StableIndex}");

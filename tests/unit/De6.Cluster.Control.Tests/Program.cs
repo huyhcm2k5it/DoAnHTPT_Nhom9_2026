@@ -34,6 +34,10 @@ internal sealed class Checks
         await Run("A4 activation rejects a manifest for another dataset", ActivationRejectsAnotherDataset);
         await Run("A6 manifest run resumes after partial persistence and completion", ManifestRunResumes);
         await Run("A6 bootstrap checks all three seeds and rejoin refuses divergent suffix", BootstrapAndRejoinAreFailClosed);
+        await Run("A6 verified Rejoin clears stale candidate without restarting backup", RejoinIgnoresStaleCandidate);
+        await Run("A6 Rejoin accepts newer verified source authority despite old candidate", RejoinFromNewAuthorityIgnoresOldCandidate);
+        await Run("A4 Promotion still rejects a candidate mismatch", PromotionRetainsCandidateCheck);
+        await Run("A6 Rejoin still rejects wrong authority and incomplete prefix", RejoinRetainsAuthorityAndPrefixChecks);
         await Run("A2 Bully chooses the highest eligible candidate", BullyChoosesHighestEligible);
         await Run("A2 coordinator may be highest among currently eligible nodes", BullyAcceptsHighestEligibleCoordinator);
         await Run("A2 a higher node answers once and starts its own round", HigherNodeAnswersAndStartsRound);
@@ -119,6 +123,96 @@ internal sealed class Checks
         Equal(ServingRole.Recovering, control.Snapshot.Role);
         Equal(false, control.CanServe);
         return Task.CompletedTask;
+    }
+
+    private async Task RejoinIgnoresStaleCandidate()
+    {
+        var authority = new AcceptedAuthority(1, 3);
+        var source = History(3, authority, 2, "shared");
+        var returning = History(1, authority, 2, "shared");
+        var original = ClusterRecoveryPlanner.PlanRejoin(Guid.NewGuid(), source, returning);
+        Equal(RejoinPlanStatus.Ready, original.Status);
+        var control = NewControl(1, authority, 2);
+        control.ApplyVerifiedActivation(Authorization(original.Manifest!));
+        Equal(ServingRole.BackupReady, control.Snapshot.Role);
+
+        control.RecordElectionCandidate(2, new ElectionRound(2, Guid.NewGuid()), authority.Epoch);
+        await control.BeginMaintenanceAsync(2);
+        // Heartbeats received after Freeze do not clear the candidate while in Maintenance.
+        control.ObserveAcceptedLeader(authority);
+        Equal(2, control.Snapshot.ElectionCandidateId);
+        var rejoin = ClusterRecoveryPlanner.PlanRejoin(Guid.NewGuid(), source, returning);
+        Equal(RejoinPlanStatus.Ready, rejoin.Status);
+        control.ApplyVerifiedActivation(Authorization(rejoin.Manifest!));
+
+        Equal(ServingRole.BackupReady, control.Snapshot.Role);
+        Equal(authority, control.Snapshot.AcceptedAuthority);
+        Equal(2L, control.Snapshot.LastAppliedIndex);
+        Equal(2L, control.Snapshot.StableIndex);
+        Equal<int?>(null, control.Snapshot.ElectionCandidateId);
+        Equal<ElectionRound?>(null, control.Snapshot.ElectionRound);
+        Equal(false, control.CanServe);
+        using (control.EnterAppend(new AuthenticatedPeerAuthority(3, authority))) { }
+    }
+
+    private async Task RejoinFromNewAuthorityIgnoresOldCandidate()
+    {
+        var previous = new AcceptedAuthority(1, 3);
+        var current = new AcceptedAuthority(2, 2);
+        var source = History(2, current, 2, "shared");
+        var returning = History(1, previous, 2, "shared");
+        var plan = ClusterRecoveryPlanner.PlanRejoin(Guid.NewGuid(), source, returning);
+        Equal(RejoinPlanStatus.Ready, plan.Status);
+        var control = NewControl(1, previous, 2);
+        control.RecordElectionCandidate(3, new ElectionRound(3, Guid.NewGuid()), previous.Epoch);
+        await control.BeginMaintenanceAsync(2);
+        control.ApplyVerifiedActivation(Authorization(plan.Manifest!));
+        Equal(ServingRole.BackupReady, control.Snapshot.Role);
+        Equal(current, control.Snapshot.AcceptedAuthority);
+        Equal(2L, control.Snapshot.StableIndex);
+        Equal<int?>(null, control.Snapshot.ElectionCandidateId);
+        Equal(false, control.CanServe);
+    }
+
+    private async Task PromotionRetainsCandidateCheck()
+    {
+        var previous = new AcceptedAuthority(1, 3);
+        var control = NewControl(1, previous, 2);
+        control.RecordElectionCandidate(1, new ElectionRound(1, Guid.NewGuid()), previous.Epoch);
+        await control.BeginMaintenanceAsync(2);
+        var manifest = PromotionManifest(previous, new AcceptedAuthority(2, 2), [1, 2], 2);
+        Throws<InvalidOperationException>(() => control.ApplyVerifiedActivation(Authorization(manifest)));
+        Equal(ServingRole.Maintenance, control.Snapshot.Role);
+        Equal(previous, control.Snapshot.AcceptedAuthority);
+        Equal(0L, control.Snapshot.StableIndex);
+        Equal(1, control.Snapshot.ElectionCandidateId);
+        Equal(false, control.CanServe);
+    }
+
+    private async Task RejoinRetainsAuthorityAndPrefixChecks()
+    {
+        var authority = new AcceptedAuthority(1, 3);
+        var plan = ClusterRecoveryPlanner.PlanRejoin(Guid.NewGuid(),
+            History(3, authority, 2, "shared"), History(1, authority, 2, "shared"));
+        Equal(RejoinPlanStatus.Ready, plan.Status);
+        var proof = Authorization(plan.Manifest!);
+        var newer = new AcceptedAuthority(2, 2);
+        var conflicting = NewControl(1, newer, 2);
+        conflicting.RecordElectionCandidate(2, new ElectionRound(2, Guid.NewGuid()), newer.Epoch);
+        await conflicting.BeginMaintenanceAsync(2);
+        Throws<InvalidOperationException>(() => conflicting.ApplyVerifiedActivation(proof));
+        Equal(newer, conflicting.Snapshot.AcceptedAuthority);
+        Equal(ServingRole.Maintenance, conflicting.Snapshot.Role);
+        Equal(false, conflicting.CanServe);
+
+        var lagging = NewControl(1, authority, 1);
+        lagging.RecordElectionCandidate(2, new ElectionRound(2, Guid.NewGuid()), authority.Epoch);
+        await lagging.BeginMaintenanceAsync(1);
+        Throws<InvalidOperationException>(() => lagging.ApplyVerifiedActivation(proof));
+        Equal(1L, lagging.Snapshot.LastAppliedIndex);
+        Equal(0L, lagging.Snapshot.StableIndex);
+        Equal(ServingRole.Maintenance, lagging.Snapshot.Role);
+        Equal(false, lagging.CanServe);
     }
 
     private Task ClosedNodeRejectsAllServingLeases()
