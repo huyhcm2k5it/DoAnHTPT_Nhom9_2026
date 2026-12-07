@@ -20,6 +20,8 @@ Giữ ghế mới **60 giây**; hết hạn được primary ghi/nhân bản th�
 
 Kết quả cụ thể: [kiểm chứng bản sửa](docs/testing/V13_VERIFICATION.md). [Word V13](docs/De6_Thiet_Ke_Trien_Khai_V13.docx) · [PDF V13](docs/De6_Thiet_Ke_Trien_Khai_V13.pdf). Còn nghiệm thu ba laptop thật; hardening ngoài ba lỗi được ghi tại thiết kế mục15.3.
 
+Lượt rà sâu màn giám sát và các luồng SQL/TLS/tương tranh, bán hết10ghế, HOLD qua đổi Primary, hủy/cleanup và MainForm: [kết quả và cách chạy lại](docs/testing/ALL_FLOWS_REVIEW_2026-12-07.md). Có sửa độ ổn định của harness/status observation và hiển thị bước LAN; không đổi ba thuật toán chính hoặc deadline giữ60giây.
+
 ## Chuẩn bị và kiểm tra nhanh
 
 Dùng Windows, PowerShell và .NET SDK **10.x**. `global.json` đặt mốc `10.0.100`, `rollForward=latestFeature`, không dùng prerelease; môi trường kiểm chứng bộ khung dùng **10.0.404**. Không cần cài SDK toàn máy nếu đã có bản cục bộ tại `.tools/dotnet/dotnet.exe`. Các script tìm `dotnet` trong PATH trước, rồi dùng đường dẫn cục bộ này. Thư mục `.tools/` không đưa vào Git. Chạy từ thư mục repo:

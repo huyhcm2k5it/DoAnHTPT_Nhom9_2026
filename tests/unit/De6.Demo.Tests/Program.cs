@@ -41,4 +41,5 @@ try
 finally { Environment.SetEnvironmentVariable("DE6_DEMO_PROFILE", previous); File.Delete(path); Directory.Delete(folder); }
 checks += await RegressionChecks.Run();
 checks += LanChecks.Run();
+checks += await StatusObservationChecks.Run();
 Console.WriteLine($"Demo safeguards: {checks} checks passed."); return 0;

@@ -9,9 +9,12 @@ if (!args.Contains("--approve-primary")) { Console.Error.WriteLine("Requires --a
 string Option(string key, string fallback) { int i = Array.IndexOf(args, key); return i < 0 ? fallback : args[i + 1]; }
 var repository = Path.GetFullPath(Option("--repository", Directory.GetCurrentDirectory()));
 var output = Path.GetFullPath(Option("--evidence", Path.Combine(DemoLan.EvidenceRoot, "verification")));
+var selectedCase = Option("--case", "");
+if (selectedCase.Length > 0 && !DemoScenario.CaseIds.Contains(selectedCase)) { Console.Error.WriteLine("Unknown scenario ID."); return 2; }
 var endpoints = Enumerable.Range(1, 3).Select(i => new NodeEndpoint(i, "127.0.0." + (20 + i), 19001, 19100)).ToArray();
 var session = DemoLan.Export(repository, output, endpoints, 19200);
 var results = new List<object>(); var agents = new List<DemoProcess>(); int checks = 0; bool failed = false;
+bool lastCaseStopVerified = false;
 void Assert(bool ok, string message) { if (!ok) throw new Exception(message); checks++; Console.WriteLine("PASS " + message); }
 async Task<bool> DatabaseExists(string name)
 {
@@ -54,8 +57,9 @@ try
         Assert(rejected, "Peer private key cannot authenticate as operator");
     }
     string? priorDatabase = null; Guid? priorDataset = null;
-    foreach (string caseId in DemoScenario.CaseIds)
+    foreach (string caseId in selectedCase.Length == 0 ? DemoScenario.CaseIds : new[] { selectedCase })
     {
+        lastCaseStopVerified = false;
         var profile = DemoLan.CreateCase(session); await using var environment = new DemoEnvironment(profile); await using var scenario = new DemoScenario(environment, caseId);
         Assert(profile.DatasetId != session.DatasetId && profile.DatasetId != priorDataset, "New case uses a fresh business DatasetId"); priorDataset = profile.DatasetId;
         Console.WriteLine("LAN CASE " + caseId + " PROFILE " + profile.ProfileId);
@@ -79,15 +83,22 @@ try
         {
             await scenario.DisposeAsync(); await environment.Stop(); scenario.MarkCleanup("STOPPED_VERIFIED");
             foreach (var node in session.Nodes) { var state = await rpc.Agent(node.Id, new { type = "STATUS" }); Assert(!state.GetProperty("hostAlive").GetBoolean() && !state.GetProperty("workerAlive").GetBoolean(), "Remote owned processes stopped S" + node.Id); }
+            lastCaseStopVerified = true;
         }
     }
 }
 catch (Exception e) { failed = true; Console.Error.WriteLine(e); results.Add(new { verdict = "FAIL", error = e.ToString() }); }
 finally
 {
-    foreach (var process in agents) { await process.Stop(); process.Dispose(); }
+    foreach (var process in agents)
+    {
+        try { await process.Stop(); process.Dispose(); }
+        catch (Exception error) { failed = true; results.Add(new { verdict = "CLEANUP_FAILED", phase = "agent", errorType = error.GetType().Name }); }
+    }
     // Agent process termination skips managed finally; verify and stop ONLY children in our unique test packages.
-    foreach (var recordPath in Directory.GetFiles(Directory.GetParent(session.Root)!.FullName, "*.process.json", SearchOption.AllDirectories))
+    // Successful per-case STOP/STATUS has already verified every owned Host/worker exited.
+    // Do not reopen historical PIDs afterward: the OS may have reused them for another user.
+    foreach (var recordPath in lastCaseStopVerified ? Array.Empty<string>() : Directory.GetFiles(Directory.GetParent(session.Root)!.FullName, "*.process.json", SearchOption.AllDirectories))
     {
         var record = DemoJson.Read<DemoProcessRecord>(recordPath);
         if (!record.Arguments.Contains(session.Dll("De6.Server.Host")) && !record.Arguments.Contains(session.Dll("De6.Demo.Worker"))) continue;
@@ -97,8 +108,12 @@ finally
             if (!process.HasExited && process.StartTime.ToUniversalTime().Ticks == record.StartUtcTicks && string.Equals(process.MainModule?.FileName, record.Executable, StringComparison.OrdinalIgnoreCase)) { process.Kill(); await process.WaitForExitAsync(); }
         }
         catch (ArgumentException) { }
+        catch (System.ComponentModel.Win32Exception error)
+        {
+            failed = true; results.Add(new { verdict = "CLEANUP_UNVERIFIED", pid = record.Pid, errorCode = error.NativeErrorCode });
+        }
     }
 }
 var reportPath = Path.Combine(session.Root, "lan-verification.json");
-DemoJson.Save(reportPath, new { mode = "LAN_PROTOCOL_LOOPBACK", samePhysicalMachine = true, sameSqlInstance = true, note = "Three isolated node directories and processes, shared port numbers on distinct loopback IPs; not physical LAN certification", checks, results });
+DemoJson.Save(reportPath, new { mode = "LAN_PROTOCOL_LOOPBACK", samePhysicalMachine = true, sameSqlInstance = true, note = "Three isolated node directories and processes, shared port numbers on distinct loopback IPs; not physical LAN certification", checks, selectedCase, lastCaseStopVerified, results });
 Console.WriteLine("REPORT " + reportPath); return failed ? 1 : 0;

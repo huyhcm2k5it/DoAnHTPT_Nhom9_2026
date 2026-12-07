@@ -1,5 +1,7 @@
 # Kiểm chứng bản sửa V13 — 07/12/2026
 
+Lượt rà sâu sau mốc bàn giao ban đầu, gồm dashboard chạy thật, tương tranh ba quầy, bán hết10ghế và HOLD qua đổi Primary: [ALL_FLOWS_REVIEW](ALL_FLOWS_REVIEW_2026-12-07.md). Số safeguards Demo sau sửa bổ sung là80; các số bên dưới ghi lượt kiểm chứng ban đầu.
+
 Bản này đối chiếu baseline develop `76df9c6c013f09f966eb1f85edec44b290950d15` với nhánh `codex/de6-v13-booking-fixes`. Thiết kế hiện hành: [V13](../De6_Thiet_Ke_Trien_Khai_V13.md). Cách nâng cấp: [Recovery V13](../operations/RECOVERY_V13.md). Kết quả máy đọc được và ảnh đã loại thông tin cấu hình nằm trong [evidence](evidence/v13/summary.json).
 
 ## Thay đổi và kết quả cần quan sát

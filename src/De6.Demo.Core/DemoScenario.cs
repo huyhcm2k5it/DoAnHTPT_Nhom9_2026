@@ -261,7 +261,9 @@ public sealed class DemoScenario : IAsyncDisposable
         }
         Add("Đối chiếu cuối ca và xuất bằng chứng", "Ba node cùng K/hash/digest, local oracle hợp lệ", async () =>
         {
-            int primary = (await rpc.Status(3)).GetProperty("acceptedLeaderId").GetInt32();
+            var observed = await DemoStatusObservation.ReadAsync(token => rpc.Status(3, token), lifetime.Token);
+            Evidence("final-authority-status", observed);
+            int primary = observed.GetProperty("acceptedLeaderId").GetInt32();
             JsonElement? frozenSource = null;
             foreach (int backup in Environment.Profile.Nodes.Select(n => n.Id).Where(id => id != primary))
             {

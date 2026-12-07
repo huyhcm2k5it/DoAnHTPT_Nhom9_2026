@@ -14,6 +14,9 @@ string Option(string name, string fallback)
 var repo = Path.GetFullPath(Option("--repository", Directory.GetCurrentDirectory()));
 if (!File.Exists(Path.Combine(repo, "DoAnHTPT_Nhom9_2026.sln"))) throw new ArgumentException("Repository solution not found: " + repo);
 var root = Path.GetFullPath(Option("--evidence", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Phân tán", "LocalDemo")));
+if (args.Contains("--hold-failover") && args.Contains("--booking-races")) { Console.Error.WriteLine("Choose one regression mode per run."); return 2; }
+if (args.Contains("--hold-failover")) return await LiveHoldFailoverCase.RunRepository(repo, root);
+if (args.Contains("--booking-races")) return await LiveBookingRacesCase.RunRepository(repo, root);
 int pauseIndex = Array.IndexOf(args, "--pause-seconds");
 int longPause = pauseIndex >= 0 && pauseIndex + 1 < args.Length ? int.Parse(args[pauseIndex + 1]) : 65;
 if (longPause < 2 || longPause > 180) throw new ArgumentOutOfRangeException(nameof(longPause));
