@@ -1,18 +1,9 @@
 # De6.Cluster.Replication
 
-Gia Quân phụ trách sender và đối chiếu receipt. Huy phụ trách receiver gọi SQL Apply. Đức An cung cấp peer authorization và RecoveryContext.
+Phối hợp: Gia Quân (sender), Huy (receiver/SQL), Đức An (gate/peer identity).
 
-Hiện thực bao gồm:
-- `SynchronousReplicaSender`: Hiện thực `IReplicaSender`, gửi `PersistedEvent` tới các backup node, kiểm tra receipt nghiêm ngặt (NodeId, Epoch, LogIndex, EventId, Hash) để đạt Quorum 2/3 (Primary + ít nhất 1 Backup bền vững) trước khi nâng `StableIndex`.
-- `NetworkPeerChannel`: Hiện thực `IPeerChannel` qua stream `IFrameChannel` (TCP/TLS framing) theo chuẩn wire protocol V12.
-- `ReplicaReceiver`: Tiếp nhận `APPEND_APPLY` và `REPLAY_ENTRY` từ peer đã xác thực, ủy quyền vào `IBookingStore`.
+Primary gửi cùng event bất biến tới backups. Chỉ FINAL sau local durable apply và receipt của ít nhất một backup đúng NodeId/epoch/index/EventId/hash. Sender chờ các attempt trong deadline hữu hạn để phát hiện fatal conflict ngay cả khi peer kia ACK; GAP/mất mạng một peer không tự thành conflict.
 
-Đặc tả: [V12](../../docs/De6_Thiet_Ke_Trien_Khai_V12.md). Handoff và ma trận kiểm thử: [Phân công](../../docs/team/Phan_Cong_Nhom9.md).
+Mất receipt giữ event/identity và đối soát nền 1/2/4/8/15giây+jitter, không chạy Decide lại. Pending transition/reference và generation guard không cho completion cũ phá freeze. Receiver duplicate ACK lại không Apply lần2; replay tách quyền APPEND hiện hành. Backup thiếu prefix dùng catch-up/Rejoin có kiểm soát.
 
-Definition of done for future implementation: reviewed shared contracts, tests for owned V12 cases, error/uncertainty paths, and reproducible evidence. A successful template build does not satisfy business acceptance.
-
-## Hướng dẫn bắt đầu
-
-Các phần sender, receiver, replay và fault test được giao theo module trong [phân công chi tiết](../../docs/team/Phan_Cong_Nhom9.md). Các tên file dự kiến trong hướng dẫn chưa đồng nghĩa implementation đã có.
-
-Đọc phần cổng ghép và luồng HOLD trong tài liệu đó để dùng cùng fixture và phân biệt LocalApplied/Stable/FINAL. Cả bốn thành viên đều code, test và hoàn thiện phần lý thuyết gắn với code.
+Thiết kế: [V13](../../docs/De6_Thiet_Ke_Trien_Khai_V13.md). Vận hành: [Recovery V13](../../docs/operations/RECOVERY_V13.md). Bằng chứng/giới hạn: [kiểm chứng](../../docs/testing/V13_VERIFICATION.md).

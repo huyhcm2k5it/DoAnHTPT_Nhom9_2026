@@ -46,7 +46,7 @@ public sealed class SimulatedCluster
 
     public ReservationsSnapshot ReadReservations(string owner) => Run(s => new ReservationsSnapshot(s.DatasetId, s.Epoch, s.AppliedIndex,
         s.Reservations.Where(r => r.OwnerId == owner).OrderBy(r => r.CreatedUtc)
-            .Select(r => new ReservationData(r.Id, 1, r.SeatNo, r.OwnerId, Enum.Parse<ReservationStatus>(r.Status, true), r.CreatedUtc, r.UpdatedIndex)).ToArray()));
+            .Select(r => new ReservationReadRow(r.Id, 1, r.SeatNo, r.OwnerId, Enum.Parse<ReservationStatus>(r.Status, true), r.CreatedUtc, r.UpdatedIndex, r.TicketId)).ToArray()));
 
     /// <summary>GET_RESULT: only the owner of the RequestId may read it.</summary>
     public BusinessResult? GetResult(string owner, Guid requestId) => Run(s =>

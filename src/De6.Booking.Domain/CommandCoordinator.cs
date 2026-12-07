@@ -7,7 +7,8 @@ namespace De6.Booking.Domain;
 
 public sealed class CommandCoordinator : ICommandCoordinator
 {
-    private sealed record MutationWorkItem(AuthenticatedCommand Command, TaskCompletionSource<CommandReply> Completion)
+    private sealed record MutationWorkItem(AuthenticatedCommand Command, ServingAuthorityStamp Authority,
+        TaskCompletionSource<CommandReply> Completion, bool InternalExpiry)
     {
         public bool LocalApplyStarted { get; set; }
     }
@@ -64,13 +65,24 @@ public sealed class CommandCoordinator : ICommandCoordinator
         _workerTask = Task.Run(ProcessQueueAsync);
     }
 
-    public async Task<CommandReply> SubmitAsync(AuthenticatedCommand command, CancellationToken replyCancellation)
+    public Task<CommandReply> SubmitAsync(AuthenticatedCommand command, CancellationToken replyCancellation) =>
+        SubmitCoreAsync(command, false, replyCancellation);
+
+    /// <summary>Trusted in-process worker port; no client dispatcher or public pending codec can call this path.</summary>
+    public Task<CommandReply> SubmitExpiryAsync(InternalExpiryCommand command, CancellationToken replyCancellation = default) =>
+        SubmitCoreAsync(command.ToCommand(), true, replyCancellation);
+
+    private async Task<CommandReply> SubmitCoreAsync(AuthenticatedCommand command, bool internalExpiry, CancellationToken replyCancellation)
     {
-        if (!_authorityGate.CanServe)
+        if (internalExpiry != (command.Identity.Command.Action == BookingAction.Expire) ||
+            !internalExpiry && command.Identity.Command.ExpectedExpiresAtUtc is not null)
+            return new(TransportStatus.Rejected, null, "INTERNAL_EXPIRY_ONLY");
+        var authority = _authorityGate.CaptureServingAuthority();
+        if (authority is null)
             return new CommandReply(TransportStatus.ClusterNotReady, null);
 
         var tcs = new TaskCompletionSource<CommandReply>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var item = new MutationWorkItem(command, tcs);
+        var item = new MutationWorkItem(command, authority.Value, tcs, internalExpiry);
 
         // Queue limit check (max 256)
         if (!_queue.Writer.TryWrite(item))
@@ -117,12 +129,14 @@ public sealed class CommandCoordinator : ICommandCoordinator
         {
             if (!_authorityGate.CanServe)
                 throw new InvalidOperationException("Cluster is not ready to serve authoritative reads.");
-            var epoch = _authorityGate.CurrentEpoch;
+            var authority = _authorityGate.CaptureServingAuthority()
+                ?? throw new InvalidOperationException("Cluster is not ready to serve authoritative reads.");
+            var epoch = authority.Epoch;
             var stableIndex = _store.GetStableIndex();
-            if (!await CheckBackupAsync(cancellationToken).ConfigureAwait(false))
+            if (!await CheckBackupAsync(cancellationToken, authority).ConfigureAwait(false))
                 throw new InvalidOperationException("No verified backup is available.");
             var snapshot = await _store.ReadSeatsSnapshotAsync(stableIndex, cancellationToken).ConfigureAwait(false);
-            if (!_authorityGate.CanServe || _authorityGate.CurrentEpoch != epoch)
+            if (!_authorityGate.IsCurrent(authority))
                 throw new InvalidOperationException("Cluster is not ready to serve authoritative reads.");
             if (snapshot.DatasetId != _datasetId || snapshot.Epoch != epoch || snapshot.AppliedIndex != stableIndex)
                 throw new InvalidOperationException("Seat snapshot does not match the authoritative stable state.");
@@ -144,13 +158,13 @@ public sealed class CommandCoordinator : ICommandCoordinator
         {
         if (!_authorityGate.CanServe)
             return new CommandReply(TransportStatus.ClusterNotReady, null);
-            var epoch = _authorityGate.CurrentEpoch;
-            var writerId = _authorityGate.LeaderId;
+            var authority = _authorityGate.CaptureServingAuthority();
+            if (authority is null) return new CommandReply(TransportStatus.ClusterNotReady, null);
             var stableIndex = _store.GetStableIndex();
-            if (!await CheckBackupAsync(cancellationToken).ConfigureAwait(false))
+            if (!await CheckBackupAsync(cancellationToken, authority.Value).ConfigureAwait(false))
                 return new CommandReply(TransportStatus.ClusterNotReady, null);
             var existing = await _store.FindByRequestIdAsync(requestId, cancellationToken).ConfigureAwait(false);
-            if (!HasAuthority(epoch, writerId) || _store.GetStableIndex() != stableIndex)
+            if (!_authorityGate.IsCurrent(authority.Value) || _store.GetStableIndex() != stableIndex)
                 return new CommandReply(TransportStatus.ClusterNotReady, null);
             if (existing is null)
                 return new CommandReply(TransportStatus.NotFound, null) { AppliedIndex = stableIndex };
@@ -179,13 +193,15 @@ public sealed class CommandCoordinator : ICommandCoordinator
             if (!_authorityGate.CanServe)
                 throw new InvalidOperationException("Cluster is not ready to serve authoritative reads.");
 
-            var epoch = _authorityGate.CurrentEpoch;
+            var authority = _authorityGate.CaptureServingAuthority()
+                ?? throw new InvalidOperationException("Cluster is not ready to serve authoritative reads.");
+            var epoch = authority.Epoch;
             var stableIndex = _store.GetStableIndex();
-            if (!await CheckBackupAsync(cancellationToken).ConfigureAwait(false))
+            if (!await CheckBackupAsync(cancellationToken, authority).ConfigureAwait(false))
                 throw new InvalidOperationException("No verified backup is available.");
             var snapshot = await _store.ReadReservationsSnapshotAsync(authenticatedOwnerId, stableIndex, cancellationToken).ConfigureAwait(false);
 
-            if (!_authorityGate.CanServe || _authorityGate.CurrentEpoch != epoch)
+            if (!_authorityGate.IsCurrent(authority))
                 throw new InvalidOperationException("Cluster is not ready to serve authoritative reads.");
 
             if (snapshot.DatasetId != _datasetId || snapshot.Epoch != epoch || snapshot.AppliedIndex != stableIndex)
@@ -206,9 +222,11 @@ public sealed class CommandCoordinator : ICommandCoordinator
         try
         {
             if (!_authorityGate.CanServe) throw new InvalidOperationException("Cluster is not ready.");
-            long epoch = _authorityGate.CurrentEpoch, index = _store.GetStableIndex();
+            var authority = _authorityGate.CaptureServingAuthority()
+                ?? throw new InvalidOperationException("Cluster is not ready.");
+            long epoch = authority.Epoch, index = _store.GetStableIndex();
             ReservationsPaging.ValidateCursor(cursor, owner, _datasetId, epoch, index);
-            if (!await CheckBackupAsync(cancellationToken).ConfigureAwait(false))
+            if (!await CheckBackupAsync(cancellationToken, authority).ConfigureAwait(false))
                 throw new InvalidOperationException("No verified backup is available.");
             ReservationsPage page;
             if (_store is IReservationPageStore paged)
@@ -216,10 +234,30 @@ public sealed class CommandCoordinator : ICommandCoordinator
             else
                 page = ReservationsPaging.Slice(await _store.ReadReservationsSnapshotAsync(owner, index, cancellationToken)
                     .ConfigureAwait(false), owner, cursor);
-            if (!_authorityGate.CanServe || _authorityGate.CurrentEpoch != epoch || page.DatasetId != _datasetId ||
+            if (!_authorityGate.IsCurrent(authority) || page.DatasetId != _datasetId ||
                 page.Epoch != epoch || page.AppliedIndex != index || page.Reservations.Count > PagingLimits.Reservations)
                 throw new InvalidOperationException("Reservation page does not match the authoritative stable prefix.");
             return page;
+        }
+        finally { _mutationLock.Release(); }
+    }
+
+    // Expiry scans hold a SQL snapshot lease. Serialize them with mutation admission,
+    // just like public stable reads, so the worker cannot make a healthy write fail
+    // merely by owning a concurrent snapshot lease.
+    public async Task<IReadOnlyList<InternalExpiryCommand>> GetDueExpiriesAsync(DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        await _mutationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var authority = _authorityGate.CaptureServingAuthority();
+            if (authority is null || _store is not IDueExpiryStore reader) return [];
+            long index = _store.GetStableIndex();
+            if (!await CheckBackupAsync(cancellationToken, authority.Value).ConfigureAwait(false)) return [];
+            var due = await reader.ReadDueExpiriesAsync(index, utcNow, cancellationToken).ConfigureAwait(false);
+            if (!_authorityGate.IsCurrent(authority.Value) || _store.GetStableIndex() != index) return [];
+            return due;
         }
         finally { _mutationLock.Release(); }
     }
@@ -240,14 +278,19 @@ public sealed class CommandCoordinator : ICommandCoordinator
                     catch (OperationCanceledException) when (_cts.IsCancellationRequested)
                     {
                         // Cancellation may arrive after SQL committed but before its result was observed.
-                        if (item.LocalApplyStarted) _authorityGate.BlockUncertain();
+                        if (item.LocalApplyStarted) _authorityGate.TryBlockUncertain(item.Authority);
                         item.Completion.TrySetResult(new CommandReply(item.LocalApplyStarted
                             ? TransportStatus.Unknown : TransportStatus.ClusterNotReady, null));
                         throw;
                     }
+                    catch (BookingCommandNotApplicableException error) when (item.InternalExpiry)
+                    {
+                        // Proven pre-Apply no-op. Keep serving and do not reserve/poison the durable expiry RequestId.
+                        item.Completion.TrySetResult(new(TransportStatus.Rejected, null, error.Code));
+                    }
                     catch (Exception) when (!_cts.IsCancellationRequested)
                     {
-                        _authorityGate.BlockUncertain();
+                        _authorityGate.TryBlockUncertain(item.Authority);
                         item.Completion.TrySetResult(new CommandReply(TransportStatus.Unknown, null));
                     }
                 }
@@ -270,16 +313,16 @@ public sealed class CommandCoordinator : ICommandCoordinator
         _hasInFlightMutation = true;
         try
         {
-            if (!_authorityGate.CanServe)
+            if (!_authorityGate.IsCurrent(item.Authority))
             {
                 item.Completion.TrySetResult(new CommandReply(TransportStatus.ClusterNotReady, null));
                 return;
             }
 
-            var epoch = _authorityGate.CurrentEpoch;
-            var writerId = _authorityGate.LeaderId;
+            var epoch = item.Authority.Epoch;
+            var writerId = item.Authority.LeaderId;
 
-            if (!await CheckBackupAsync(_cts.Token).ConfigureAwait(false))
+            if (!await CheckBackupAsync(_cts.Token, item.Authority).ConfigureAwait(false))
             {
                 item.Completion.TrySetResult(new CommandReply(TransportStatus.ClusterNotReady, null));
                 return;
@@ -290,9 +333,9 @@ public sealed class CommandCoordinator : ICommandCoordinator
                 cmd,
                 _datasetId,
                 _store,
-                _cts.Token).ConfigureAwait(false);
+                _cts.Token, internalExpiry: item.InternalExpiry).ConfigureAwait(false);
 
-            if (!HasAuthority(epoch, writerId))
+            if (!_authorityGate.IsCurrent(item.Authority))
             {
                 item.Completion.TrySetResult(new CommandReply(TransportStatus.ClusterNotReady, null));
                 return;
@@ -323,25 +366,25 @@ public sealed class CommandCoordinator : ICommandCoordinator
             }
 
             var nextIndex = _store.GetStableIndex() + 1;
-            var authority = new AcceptedAuthority(epoch, writerId);
+            var authority = item.Authority.Authority;
             if (_backupPreflight is not null &&
                 (!await _backupPreflight(authority, nextIndex - 1, _cts.Token).ConfigureAwait(false) ||
-                    !HasAuthority(epoch, writerId)))
+                    !_authorityGate.IsCurrent(item.Authority)))
             {
                 item.Completion.TrySetResult(new CommandReply(TransportStatus.ClusterNotReady, null));
                 return;
             }
             item.LocalApplyStarted = true;
             var applied = await _store.DecideAndApplyAsync(
-                cmd, authority, nextIndex, _cts.Token).ConfigureAwait(false);
+                cmd, item.Authority, nextIndex, _cts.Token).ConfigureAwait(false);
             var persistedEvent = applied.Event;
             var result = CanonicalProtocol.DeserializeBusinessResult(persistedEvent.ResultPayload.Span);
 
             if (applied.ExistingResult || persistedEvent.DatasetId != _datasetId ||
                 persistedEvent.LogIndex != nextIndex || persistedEvent.Epoch != epoch || persistedEvent.WriterId != writerId ||
-                !HasAuthority(epoch, writerId))
+                !_authorityGate.IsCurrent(item.Authority))
             {
-                _authorityGate.BlockUncertain();
+                _authorityGate.TryBlockUncertain(item.Authority);
                 item.Completion.TrySetResult(new CommandReply(TransportStatus.Unknown, null));
                 return;
             }
@@ -353,7 +396,7 @@ public sealed class CommandCoordinator : ICommandCoordinator
             try
             {
                 var outcome = await _replication.EnsureOneBackupAsync(persistedEvent, TimeSpan.FromSeconds(5), _cts.Token).ConfigureAwait(false);
-                if (!HasAuthority(epoch, writerId))
+                if (!_authorityGate.IsCurrent(item.Authority))
                 {
                     item.Completion.TrySetResult(new CommandReply(TransportStatus.Unknown, null));
                     return;
@@ -362,7 +405,7 @@ public sealed class CommandCoordinator : ICommandCoordinator
                 {
                     // An authenticated conflicting history requires operator investigation,
                     // even when another backup has durably acknowledged this local event.
-                    _authorityGate.BlockUncertain();
+                    _authorityGate.TryBlockUncertain(item.Authority);
                     item.Completion.TrySetResult(new CommandReply(TransportStatus.Unknown, null));
                     return;
                 }
@@ -383,26 +426,25 @@ public sealed class CommandCoordinator : ICommandCoordinator
             }
 
             // 5. Mark Stable and complete FINAL
-            if (!_authorityGate.CanServe || _authorityGate.CurrentEpoch != epoch || _authorityGate.LeaderId != writerId)
+            if (!_authorityGate.IsCurrent(item.Authority))
             {
-                _authorityGate.BlockUncertain();
+                _authorityGate.TryBlockUncertain(item.Authority);
                 item.Completion.TrySetResult(new CommandReply(TransportStatus.Unknown, null));
                 return;
             }
             try
             {
-                await _store.MarkStableAsync(persistedEvent.LogIndex, _cts.Token).ConfigureAwait(false);
+                await _store.MarkStableAsync(persistedEvent.LogIndex, item.Authority, _cts.Token).ConfigureAwait(false);
             }
             catch (Exception)
             {
-                _authorityGate.BlockUncertain();
+                _authorityGate.TryBlockUncertain(item.Authority);
                 item.Completion.TrySetResult(new CommandReply(TransportStatus.Unknown, null));
                 return;
             }
-            if (_store.GetStableIndex() < persistedEvent.LogIndex || !_authorityGate.CanServe ||
-                _authorityGate.CurrentEpoch != epoch || _authorityGate.LeaderId != writerId)
+            if (_store.GetStableIndex() < persistedEvent.LogIndex || !_authorityGate.IsCurrent(item.Authority))
             {
-                _authorityGate.BlockUncertain();
+                _authorityGate.TryBlockUncertain(item.Authority);
                 item.Completion.TrySetResult(new CommandReply(TransportStatus.Unknown, null));
                 return;
             }
@@ -415,24 +457,22 @@ public sealed class CommandCoordinator : ICommandCoordinator
         }
     }
 
-    private async Task<bool> CheckBackupAsync(CancellationToken token)
+    private async Task<bool> CheckBackupAsync(CancellationToken token, ServingAuthorityStamp expected)
     {
-        if (_backupPreflight is null) return _authorityGate.CanServe;
-        var authority = new AcceptedAuthority(_authorityGate.CurrentEpoch, _authorityGate.LeaderId);
+        if (!_authorityGate.IsCurrent(expected)) return false;
+        if (_backupPreflight is null) return true;
+        var authority = expected.Authority;
         long index = _store.GetStableIndex();
         bool available = await _backupPreflight(authority, index, token).ConfigureAwait(false);
-        (_authorityGate as IBackupAvailabilityGate)?.ReportBackupAvailability(authority, index, available);
-        return available && HasAuthority(authority.Epoch, authority.LeaderId);
+        (_authorityGate as IBackupAvailabilityGate)?.ReportBackupAvailability(expected, index, available);
+        return available && _authorityGate.IsCurrent(expected);
     }
-
-    private bool HasAuthority(long epoch, int writerId) =>
-        _authorityGate.CanServe && _authorityGate.CurrentEpoch == epoch && _authorityGate.LeaderId == writerId;
 
     private async Task ReconcileMissingReceiptAsync(MutationWorkItem item, PersistedEvent entry)
     {
         var gate = _authorityGate as IPendingReplicationGate;
-        var pending = gate?.TryPauseForReplication(entry) == true;
-        if (!pending && HasAuthority(entry.Epoch, entry.WriterId)) _authorityGate.BlockUncertain();
+        var pending = gate?.TryPauseForReplication(entry, item.Authority) == true;
+        if (!pending) _authorityGate.TryBlockUncertain(item.Authority);
         item.Completion.TrySetResult(new CommandReply(TransportStatus.Unknown, null));
         if (!pending || gate is null) return;
 

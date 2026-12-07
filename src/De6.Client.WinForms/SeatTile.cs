@@ -89,6 +89,8 @@ internal sealed class SeatTile : Control
     internal static string StatusLabel(SeatCell cell) => cell.Status switch
     {
         SeatStatus.Available => "AVAILABLE",
+        SeatStatus.Held when cell.HeldByMe && cell.HoldSecondsRemaining is { } seconds =>
+            seconds > 0 ? $"HELD · {seconds:00}s" : "HELD · chờ server",
         SeatStatus.Held => cell.HeldByMe ? "HELD · của tôi" : "HELD",
         SeatStatus.Sold => "SOLD",
         _ => "CHƯA TẢI"

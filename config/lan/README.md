@@ -107,7 +107,7 @@ $env:DE6_ADMIN_CERTIFICATE_PASSWORD = [System.Net.NetworkCredential]::new('', $s
 dotnet src/De6.Server.Host/bin/Release/net10.0/De6.Server.Host.dll --config config/lan/s3.json --recover data/tls-lan-master-20261203/admin-bootstrap.json
 ```
 
-Recovery Bootstrap audit ba DB seed rồi xác minh manifest, bật S1/S2 thành BackupReady và S3 thành PrimaryReady. Nếu thao tác bị ngắt, chạy lại cùng request, RunId và checkpoint. Dùng workflow recovery trong docs/operations/RECOVERY_V12.md để khôi phục cụm đã có lịch sử sau restart.
+Recovery Bootstrap audit ba DB seed rồi xác minh manifest, bật S1/S2 thành BackupReady và S3 thành PrimaryReady. Nếu thao tác bị ngắt, chạy lại cùng request, RunId và checkpoint. Dùng workflow recovery trong docs/operations/RECOVERY_V13.md để khôi phục cụm đã có lịch sử sau restart.
 
 ## 4. Mỗi máy mở một quầy thật
 

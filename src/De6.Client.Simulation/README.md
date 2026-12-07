@@ -8,4 +8,4 @@ Server.Host chưa lắng nghe. Mọi thứ phía client (pending store, route ma
 - `SimulatedFaults`: mất mạng, rớt response, rớt response rồi cắt mạng (để tạo UNKNOWN thật).
 - `DemoAuthenticator`: đăng nhập giả (tài khoản A/B/C, mật khẩu `demo`). Không dùng cho hệ thống thật.
 
-Kết quả chạy bằng simulation không được ghi là PASS của T01–T36 (V12: test fake phải ghi rõ là fake).
+Kết quả chạy bằng simulation không được ghi là PASS của T01–T36 (V13: test fake phải ghi rõ là fake).

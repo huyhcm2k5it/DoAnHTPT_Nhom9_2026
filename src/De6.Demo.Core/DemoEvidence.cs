@@ -33,6 +33,63 @@ public static class DemoEvidence
         RequireSeats(original with { AppliedIndex = index, Seats = seats }, reply);
     }
 
+    public static void RequireExpiredSeats(JsonElement baseline, JsonElement reply, JsonElement originalResult, long expiryIndex)
+    {
+        var original = ParseSeats(baseline);
+        var business = CanonicalProtocol.DeserializeBusinessResult(JsonSerializer.SerializeToUtf8Bytes(originalResult));
+        if (business.Code != ResultCodes.OkHeld || business.ReservationId is null || business.TicketId is not null ||
+            business.TripId != 1 || expiryIndex != original.AppliedIndex + 2)
+            throw new DemoAssertionException("Expected one original HOLD followed by its own expiry.");
+        var seats = original.Seats.Select(s => s.SeatNo == business.SeatNo
+            ? new SeatView(business.TripId, business.SeatNo, SeatStatus.Available, null, null, expiryIndex) : s).ToArray();
+        RequireSeats(original with { AppliedIndex = expiryIndex, Seats = seats }, reply);
+    }
+
+    // These scenarios submit one HOLD only. TTL may add exactly its own internal
+    // EXPIRE, never an arbitrary valid public command or a mutation under its ID.
+    public static BookingEvent? RequireSingleHoldWithOptionalExpiry(JsonElement sql, Guid dataset, Guid requestId)
+    {
+        var events = sql.GetProperty("events").EnumerateArray().ToArray();
+        var results = sql.GetProperty("results").EnumerateArray().ToArray();
+        if (events.Length is < 1 or > 2 || results.Length != events.Length ||
+            events.Count(e => e.GetProperty("RequestId").GetGuid() == requestId) != 1 ||
+            results.Select(r => r.GetProperty("RequestId").GetGuid()).Distinct().Count() != results.Length ||
+            !sql.GetProperty("audit").GetProperty("matchesHistory").GetBoolean())
+            throw new DemoAssertionException("Duplicate/missing command or invalid SQL history.");
+        BookingEvent Decode(JsonElement entry)
+        {
+            try
+            {
+                var result = results.Single(r => r.GetProperty("RequestId").GetGuid() == entry.GetProperty("RequestId").GetGuid() &&
+                    r.GetProperty("LogIndex").GetInt64() == entry.GetProperty("LogIndex").GetInt64());
+                return BookingEventCodec.Decode(new(dataset, entry.GetProperty("LogIndex").GetInt64(),
+                    entry.GetProperty("Epoch").GetInt64(), entry.GetProperty("WriterId").GetInt32(),
+                    entry.GetProperty("EventId").GetGuid(), Convert.FromBase64String(entry.GetProperty("PayloadBytes").GetString()!),
+                    Convert.FromHexString(entry.GetProperty("EventHash").GetString()!),
+                    Convert.FromBase64String(result.GetProperty("ResultPayloadBytes").GetString()!)));
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or FormatException or KeyNotFoundException)
+            { throw new DemoAssertionException("Invalid event/result bytes in SQL evidence."); }
+        }
+        var hold = Decode(events.Single(e => e.GetProperty("RequestId").GetGuid() == requestId));
+        if (hold.LogIndex != 1 || hold.CommandData.Action != BookingAction.Hold || hold.Result.Code != ResultCodes.OkHeld ||
+            hold.Decision.ReservationAfter is not { } reservation || hold.Result.ReservationId != reservation.ReservationId)
+            throw new DemoAssertionException("The scenario's original request is not its one successful HOLD.");
+        if (events.Length == 1) return null;
+        var expired = Decode(events.Single(e => e.GetProperty("RequestId").GetGuid() != requestId));
+        if (expired.LogIndex != hold.LogIndex + 1 || expired.ProtocolVersion != 2 || expired.Origin != "SYSTEM" ||
+            expired.CommandData.Action != BookingAction.Expire || expired.Decision.Kind != DecisionKind.HoldExpired ||
+            expired.RequestId != reservation.ExpiryRequestId || expired.OwnerId != hold.OwnerId ||
+            expired.CommandData.ReservationId != reservation.ReservationId ||
+            expired.CommandData.TripId != reservation.TripId || expired.CommandData.SeatNo != reservation.SeatNo ||
+            expired.CommandData.ExpectedExpiresAtUtc != reservation.ExpiresAtUtc ||
+            expired.DecisionUtc is null || reservation.ExpiresAtUtc is null || expired.DecisionUtc.Value < reservation.ExpiresAtUtc.Value ||
+            expired.Result.Code != ResultCodes.OkExpired || expired.Result.ReservationId != reservation.ReservationId ||
+            expired.Result.TicketId is not null || expired.Decision.ReservationAfter?.Status != ReservationStatus.Expired)
+            throw new DemoAssertionException("Only the original hold's exact SYSTEM expiry may extend this scenario.");
+        return expired;
+    }
+
     private static void RequireSeats(StableSnapshot expected, JsonElement reply)
     {
         try

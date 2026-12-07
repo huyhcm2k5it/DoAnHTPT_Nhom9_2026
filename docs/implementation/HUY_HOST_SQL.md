@@ -1,6 +1,6 @@
 # Huy H6: cấu hình Host và SQL cục bộ
 
-Host chỉ có bootstrap đóng và probe chỉ đọc. Kết quả SQL hợp lệ không cấp quyền primary, không khôi phục StableIndex, không bật listener và không tạo phản hồi FINAL. V12 mục 4 yêu cầu SQL nằm trên chính máy server; mục 5 và 17 yêu cầu mọi restart bắt đầu RECOVERING. Việc bootstrap/activate toàn cụm vẫn thuộc Control và quy trình vận hành đã đối soát.
+Tài liệu này mô tả thành phần SQL bootstrap/probe của Huy; Host hiện hành đã ghép TCP/TLS, coordinator, replication và recovery. Bản V13 dùng schema3, probe startup SELECT-only retry hữu hạn và worker expiry 60 giây; xem [runbook hiện hành](../operations/RECOVERY_V13.md). Probe SQL hợp lệ không tự cấp primary hoặc khôi phục StableIndex; normal Host chỉ mở listener sau preflight phù hợp và vẫn khởi động RECOVERING. Việc bootstrap/activate toàn cụm thuộc Control và quy trình vận hành đã đối soát.
 
 ## Cấu hình từng node
 
@@ -60,7 +60,7 @@ Harness không phải test framework, trả nonzero khi lỗi. Mặc định ki�
 
 SQL cases kiểm tra seeded DB, sai DatasetId/NodeId, DB thiếu/rỗng, checksum sai, forced delayed durability và LastAppliedIndex vượt log. Một ca đồng thời giữ U-lock trên NodeState xác nhận probe chờ đúng thứ tự khóa trước khi đọc log. Snapshot dữ liệu bảy bảng và migration metadata trước/sau probe xác minh không có sửa/repair. `scripts/test-huy-sql.ps1 -SqlServer <local-instance>` truyền cùng instance vào Persistence và Host harness qua `DE6_TEST_SQL_SERVER`. Trong sandbox không có Windows SSPI, chạy SQL bằng quyền process phù hợp; không tắt encryption để né lỗi SSPI/TLS.
 
-Tạo DB phát triển riêng là bước quản trị bằng [HUY_WEEK1_RUNBOOK](HUY_WEEK1_RUNBOOK.md), không thuộc startup Host. Full oracle/digest/rebuild xem [HUY_WEEK2_PLAN](HUY_WEEK2_PLAN.md). Kết quả component vẫn không thay ma trận nghiệm thu cluster V12.
+Tạo DB phát triển riêng là bước quản trị bằng [HUY_WEEK1_RUNBOOK](HUY_WEEK1_RUNBOOK.md), không thuộc startup Host. Full oracle/digest/rebuild xem [HUY_WEEK2_PLAN](HUY_WEEK2_PLAN.md). Kết quả component vẫn không thay ma trận nghiệm thu cluster V13.
 
 ## Bàn giao receiver và Control
 

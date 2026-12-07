@@ -37,7 +37,7 @@ internal static class RecoveryManifestCases
             "Promotion participants did not produce identical audited history.");
 
         var manifest = new RecoveryManifest(Guid.NewGuid(), Dataset, RecoveryRunKind.Promotion,
-            new AcceptedAuthority(1, 1), new AcceptedAuthority(2, 2), [2, 3], 2, 1,
+            new AcceptedAuthority(1, 1), new AcceptedAuthority(2, 2), [2, 3], StorageSchema.CurrentVersion, 1,
             firstHistory.HeadHash, firstHistory.BusinessDigest, "sql-test-fence-001", "integration-test");
 
         var incorrectManifest = new RecoveryManifest(Guid.NewGuid(), Dataset, RecoveryRunKind.Promotion,

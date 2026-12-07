@@ -1,6 +1,6 @@
 # Triển khai Huy tuần 2
 
-Tiếp tục H5–H6 sau H1–H4, theo V12 mục 9, 14, 16–21. Không triển khai thay coordinator/Control/network của thành viên khác. Database phát triển tên de_6 theo yêu cầu.
+Tiếp tục H5–H6 sau H1–H4, theo V13 mục 9, 14, 16–21. Không triển khai thay coordinator/Control/network của thành viên khác. Database phát triển tên de_6 theo yêu cầu.
 
 ## H5 Oracle và phục hồi projection
 

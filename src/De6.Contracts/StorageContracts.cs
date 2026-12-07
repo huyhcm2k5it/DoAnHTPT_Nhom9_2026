@@ -1,7 +1,15 @@
+using System.Text.Json.Serialization;
+
 namespace De6.Contracts;
 
 public sealed record ReservationData(Guid ReservationId, int TripId, int SeatNo, string OwnerId,
-    ReservationStatus Status, DateTime CreatedUtc, long UpdatedIndex);
+    ReservationStatus Status, DateTime CreatedUtc, [property: JsonPropertyOrder(3)] long UpdatedIndex)
+{
+    [JsonPropertyOrder(1), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? ExpiresAtUtc { get; init; }
+    [JsonPropertyOrder(2), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ExpiryRequestId { get; init; }
+}
 public sealed record TicketData(Guid TicketId, Guid ReservationId, int TripId, int SeatNo, string OwnerId,
     DateTime SoldUtc, long CreatedIndex);
 public sealed record BookingState(SeatView Seat, ReservationData? RequestedReservation,
@@ -12,17 +20,41 @@ public sealed record DecisionPatch(DecisionKind Kind, SeatView? SeatAfter,
 public sealed record StorageDecision(DecisionPatch Patch, BusinessResult Result);
 public sealed record BookingEvent(int ProtocolVersion, Guid DatasetId, long LogIndex, long Epoch, int WriterId,
     Guid EventId, string PreviousHash, Guid RequestId, string OwnerId, string CommandHash,
-    CommandData CommandData, long BeforeSeatVersion, DecisionPatch Decision, BusinessResult Result);
+    [property: JsonPropertyOrder(3)] CommandData CommandData, [property: JsonPropertyOrder(4)] long BeforeSeatVersion,
+    [property: JsonPropertyOrder(5)] DecisionPatch Decision, [property: JsonPropertyOrder(6)] BusinessResult Result)
+{
+    [JsonPropertyOrder(1), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Origin { get; init; }
+    [JsonPropertyOrder(2), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? DecisionUtc { get; init; }
+}
 public sealed record AuthenticatedPeerAuthority(int SenderNodeId, AcceptedAuthority Authority);
 public sealed record StoreApplyResult(PersistedEvent Event, bool ExistingResult);
 public sealed record StoredResultSnapshot(long AppliedIndex, Guid RequestId, string OwnerId,
     long LogIndex, ReadOnlyMemory<byte> ResultPayload);
-public sealed record ReservationsSnapshot(Guid DatasetId, long Epoch, long AppliedIndex, IReadOnlyList<ReservationData> Reservations);
+// Snapshot-only fields must not be added to ReservationData: it is embedded in canonical v1 events/digests.
+public sealed record ReservationReadRow(Guid ReservationId, int TripId, int SeatNo, string OwnerId,
+    ReservationStatus Status, DateTime CreatedUtc, long UpdatedIndex, Guid? TicketId = null, DateTime? ExpiresAtUtc = null)
+{
+    public static ReservationReadRow From(ReservationData reservation, Guid? ticketId = null) => new(
+        reservation.ReservationId, reservation.TripId, reservation.SeatNo, reservation.OwnerId,
+        reservation.Status, reservation.CreatedUtc, reservation.UpdatedIndex, ticketId, reservation.ExpiresAtUtc);
+}
+public sealed record ReservationsSnapshot(Guid DatasetId, long Epoch, long AppliedIndex, IReadOnlyList<ReservationReadRow> Reservations);
 
 /// <summary>Pure synchronous decision; runs on SQL state within the primary transaction. No I/O.</summary>
 public interface IBookingDecisionEngine
 {
     StorageDecision Decide(CommandIdentity command, BookingState state, long nextIndex, DateTime utcNow);
+}
+
+/// <summary>Production decision engine: emits v2 events with a recorded UTC decision and bounded holds.</summary>
+public interface ITimeAwareBookingDecisionEngine : IBookingDecisionEngine { }
+
+/// <summary>A proved non-mutating expiry precondition rejection. It must not poison the request ID or close serving.</summary>
+public sealed class BookingCommandNotApplicableException(string code) : Exception(code)
+{
+    public string Code { get; } = code;
 }
 
 /// <summary>

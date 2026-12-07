@@ -1,6 +1,7 @@
-# Ma trận kiểm thử V12
+# Ma trận kiểm thử V13
 
-Nguồn là [V12 mục 20](../De6_Thiet_Ke_Trien_Khai_V12.md). Bảng này dùng nghiệm thu trên ba máy LAN, mỗi máy có một Host, một SQL và một quầy. Trạng thái T01–T36 cần record của lần chạy ba máy. Các kết quả unit, SQL và TLS loopback được ghi theo phạm vi riêng trong [bằng chứng local](LOCAL_INTEGRATION_EVIDENCE.md).
+Bổ sung V13: expiry60/schema3/mã vé/generation/SQL probe có tiêu chí T37–T58 tại [thiết kế mục20.2](../De6_Thiet_Ke_Trien_Khai_V13.md#202-ca-bổ-sung-cho-v13-và-tiêu-chí-nghiệm-thu). Kết quả bản sửa và giới hạn tại [V13 verification](V13_VERIFICATION.md); không coi bộ rút gọn 15 ca là đã bao phủ toàn bộ V13.
+Nguồn là [V13 mục 20](../De6_Thiet_Ke_Trien_Khai_V13.md). Bảng này dùng nghiệm thu trên ba máy LAN, mỗi máy có một Host, một SQL và một quầy. Trạng thái T01–T36 cần record của lần chạy ba máy. Các kết quả unit, SQL và TLS loopback được ghi theo phạm vi riêng trong [bằng chứng local](LOCAL_INTEGRATION_EVIDENCE.md).
 
 ## Kiểm tra tự động và cấu hình
 
@@ -17,7 +18,7 @@ Kết quả thực của những lệnh này được ghi trong báo cáo kiểm
 
 Mỗi test cần [record](TEST_RECORD_TEMPLATE.md), commit SHA, DatasetId, epoch, IP/node, timeout, điểm lỗi, RequestId/EventId/hash, log ba node và SQL oracle. PASS phải có reviewer và đường dẫn record. Các chủ trì sau chịu trách nhiệm tập hợp bằng chứng, người phối hợp vẫn viết test module mình. Thứ tự G0–G5 theo [phân công](../team/Phan_Cong_Nhom9.md).
 
-| ID | Tình huống V12 | Oracle bắt buộc | Chủ trì/phối hợp | Trạng thái / record |
+| ID | Tình huống V13 | Oracle bắt buộc | Chủ trì/phối hợp | Trạng thái / record |
 | --- | --- | --- | --- | --- |
 | T01 | Bootstrap đúng/sai dataset | Ba bản seed đúng; dữ liệu cũ không bị reset âm thầm | Huy | CHƯA CHẠY / — |
 | T02 | Ba quầy HOLD cùng ghế | Một OK_HELD; hai lỗi nghiệp vụ cố định | Gia Quân | CHƯA CHẠY / — |
@@ -58,10 +59,10 @@ Mỗi test cần [record](TEST_RECORD_TEMPLATE.md), commit SHA, DatasetId, epoch
 
 ## Điều kiện chạy và kết luận
 
-Các hồi quy L01-L06 bổ sung theo V12 mục 20.1 được chạy local bằng executable harness. L01 kiểm tra blackhole peer và bầu ứng viên; L02 kiểm tra payload/pending v1; L03 kiểm tra GET_RESULT ràng buộc hash qua SDK/Host/coordinator; L04 kiểm tra đối soát quá giới hạn cũ, receipt sai, lỗi tạm, conflict, freeze và shutdown; đợt 02/12 bổ sung lịch thực thi Freeze ngay giữa kiểm tra pending và xử lý conflict; L05 kiểm tra lịch sử nghiệp vụ hữu hạn với ba quầy; L06 kiểm tra metadata chẩn đoán qua wire. Record nằm trong LOCAL_INTEGRATION_EVIDENCE.md. PASS local của L01-L06 không đổi trạng thái nghiệm thu LAN của T01-T36.
+Các hồi quy L01-L06 bổ sung theo V13 mục 20.1 được chạy local bằng executable harness. L01 kiểm tra blackhole peer và bầu ứng viên; L02 kiểm tra payload/pending v1; L03 kiểm tra GET_RESULT ràng buộc hash qua SDK/Host/coordinator; L04 kiểm tra đối soát quá giới hạn cũ, receipt sai, lỗi tạm, conflict, freeze và shutdown; đợt 02/12 bổ sung lịch thực thi Freeze ngay giữa kiểm tra pending và xử lý conflict; L05 kiểm tra lịch sử nghiệp vụ hữu hạn với ba quầy; L06 kiểm tra metadata chẩn đoán qua wire. Record nằm trong LOCAL_INTEGRATION_EVIDENCE.md. PASS local của L01-L06 không đổi trạng thái nghiệm thu LAN của T01-T36.
 
 G1 có thể kiểm tra domain/SQL cục bộ nhưng không đủ nghiệm thu FINAL theo cấu hình ba bản sao. G2 cần primary+backup thật để kiểm tra durable result/ACK. G3–G4 cần đủ ba server, ba DB độc lập, client thật và fault hooks đúng mốc; mọi đợt lỗi bắt đầu từ ba bản đã đồng bộ. Một node chưa rejoin xong rồi thêm lỗi phải dừng theo T36.
 
-Record tách rõ LocalApplied, Stable và FINAL; chứng minh cùng event/hash/result ở hai nơi trước FINAL. T10/T29 không đạt nếu chỉ chứng minh không bán trùng mà vẫn lộ projection chưa Stable. T22/T23 không đạt nếu candidate tự mở ghi khi chưa fence. T18/T20/T21/T25/T30/T35 phải giữ prefix, kết quả đã FINAL, metadata/NodeId và manifest đúng quy tắc V12.
+Record tách rõ LocalApplied, Stable và FINAL; chứng minh cùng event/hash/result ở hai nơi trước FINAL. T10/T29 không đạt nếu chỉ chứng minh không bán trùng mà vẫn lộ projection chưa Stable. T22/T23 không đạt nếu candidate tự mở ghi khi chưa fence. T18/T20/T21/T25/T30/T35 phải giữ prefix, kết quả đã FINAL, metadata/NodeId và manifest đúng quy tắc V13.
 
 Dùng CHƯA CHẠY khi chưa thực hiện; BLOCKED khi thiếu tiền điều kiện/hạ tầng; FAIL khi quan sát sai oracle; PASS chỉ khi evidence đủ và được review. Khi đổi hợp đồng, SQL, authority hoặc framing, ghi phạm vi test cần chạy lại và record commit mới. Không thay lịch sử FAIL cũ bằng dòng PASS thiếu giải thích.

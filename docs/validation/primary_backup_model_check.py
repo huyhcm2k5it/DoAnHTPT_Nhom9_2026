@@ -267,7 +267,7 @@ def run():
     assert not compatible((event,), (other_event,))
     assert event.epoch != 2  # a live APPEND at epoch 2 must reject this epoch-1 entry
     assert event.event_hash != other_event.event_hash
-    spec = Path(__file__).parents[1] / "De6_Thiet_Ke_Trien_Khai_V12.md"
+    spec = Path(__file__).parents[1] / "De6_Thiet_Ke_Trien_Khai_V13.md"
     output = {"status": "PASS", "model": "bounded educational design model; not C#/SQL tests",
               "domain": "2 seats, 2 active owners; 7 representative histories; one in-flight command",
               "exploration": "all atomic Apply/ACK/response snapshots generated for each candidate command; every one-node failure",
@@ -275,10 +275,10 @@ def run():
               "publication_gate_checks": read_checks, "discarded_tail_rejoin_cases": archived_tails,
               "negative_controls_detected": controls,
               "outside_model": ["real SQL, disk durability and transaction isolation", "TCP/TLS/JSON and process races",
-                                "Bully network timing", "physical fencing and admin activation manifest",
+                                "Bully network timing", "60-second TTL, schema migration and event2 expiry decisions", "physical fencing and admin activation manifest",
                                 "multiple faults before repair", "arbitrary histories/unbounded proofs"],
               "spec_sha256": hashlib.sha256(spec.read_bytes()).hexdigest()}
-    target = Path(__file__).with_name("v12_model_results.json")
+    target = Path(__file__).with_name("primary_backup_model_results.json")
     target.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(output, ensure_ascii=False, indent=2))
 

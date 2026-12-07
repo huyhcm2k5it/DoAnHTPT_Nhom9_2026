@@ -31,4 +31,12 @@ UNION ALL SELECT 'I06',CONVERT(bigint,CASE WHEN
  THEN 0 ELSE 1 END)
 UNION ALL SELECT 'I09',
  (SELECT COUNT_BIG(*) FROM (SELECT PreviousHash,LAG(EventHash,1,@seedHash) OVER(ORDER BY LogIndex) AS ExpectedHash FROM dbo.OperationLog) p WHERE PreviousHash<>ExpectedHash)
- +(SELECT COUNT_BIG(*) FROM dbo.NodeState WHERE HeadHash<>COALESCE((SELECT TOP(1) EventHash FROM dbo.OperationLog ORDER BY LogIndex DESC),@seedHash));
+ +(SELECT COUNT_BIG(*) FROM dbo.NodeState WHERE HeadHash<>COALESCE((SELECT TOP(1) EventHash FROM dbo.OperationLog ORDER BY LogIndex DESC),@seedHash))
+UNION ALL SELECT 'I13',
+ (SELECT COUNT_BIG(*) FROM dbo.Reservations r WHERE
+  (r.ExpiresAtUtc IS NULL AND r.ExpiryRequestId IS NOT NULL) OR (r.ExpiresAtUtc IS NOT NULL AND r.ExpiryRequestId IS NULL)
+  OR r.ExpiryRequestId='00000000-0000-0000-0000-000000000000'
+  OR r.ExpiresAtUtc<>DATEADD(second,60,r.CreatedUtc)
+  OR (r.Status='EXPIRED' AND (r.ExpiresAtUtc IS NULL
+      OR EXISTS(SELECT 1 FROM dbo.Seats s WHERE s.CurrentReservationId=r.ReservationId)
+      OR EXISTS(SELECT 1 FROM dbo.Tickets t WHERE t.ReservationId=r.ReservationId))));

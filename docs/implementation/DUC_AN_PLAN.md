@@ -6,7 +6,7 @@ Theo [bản phân công nhóm](../team/Phan_Cong_Nhom9.md), phần Huy gồm SQL
 
 - `De6.Cluster.Election` có `ElectionNotice`, `ElectionRound` và `IElectionObserver`. `De6.Cluster.Control` có `BootstrapState` cố định `RECOVERING`, `ServingEnabled=false`, `StableIndex=0`. Host có kiểm tra cấu hình/SQL và chưa có đường mở quyền phục vụ hoàn chỉnh.
 - Phần Huy đã có `IStoreAccessGate`, `SqlBookingStore`, `AppendAndApplyAsync`, `ApplyReplayEntryAsync`, `AuditLocalAsync`, `GetFrozenPrefixAsync` và `RebuildProjectionAsync`. Cần nối gate thật, đọc log theo mốc và lưu/đọc lại manifest. `RebuildProjectionAsync` dựng projection từ log cục bộ hiện có, nên sửa một log có đuôi xung đột cần đường repair riêng có archive.
-- Coordinator của Gia Quân đã có `IAuthorityGate`. `De6.Booking.Domain.IBookingStore` và `De6.Contracts.IBookingStore` là hai interface khác nhau. Chốt cách ghép coordinator với SQL và đường công bố `StableIndex` ở Host cùng Gia Quân trước khi nối gate vào luồng thật. Nhánh này bám [thiết kế V12](../De6_Thiet_Ke_Trien_Khai_V12.md), mục 5, 6, 10–17 và 20.
+- Coordinator của Gia Quân đã có `IAuthorityGate`. `De6.Booking.Domain.IBookingStore` và `De6.Contracts.IBookingStore` là hai interface khác nhau. Chốt cách ghép coordinator với SQL và đường công bố `StableIndex` ở Host cùng Gia Quân trước khi nối gate vào luồng thật. Nhánh này bám [thiết kế V13](../De6_Thiet_Ke_Trien_Khai_V13.md), mục 5, 6, 10–17 và 20.
 
 ## Tình trạng tuần 1 trên nhánh hiện tại
 
@@ -31,7 +31,7 @@ Theo [bản phân công nhóm](../team/Phan_Cong_Nhom9.md), phần Huy gồm SQL
 ### A2 Bầu chọn Bully
 
 1. Cài vòng bầu trên `IElectionObserver`. Nhận notice đã qua xác thực, kiểm dataset, epoch hiện hành, sender, round và điều kiện admitted/đã đồng bộ. Gửi `ELECTION` tới các ID cao hơn. Node đủ điều kiện trả `ANSWER` và khởi động hoặc duy trì vòng của mình. Khử lặp theo loại bản tin, sender và `ElectionRound`, đồng thời kiểm câu trả lời thuộc vòng đang chờ.
-2. Áp dụng mốc demo V12: heartbeat 1 giây, nghi ngờ sau 3 lần thiếu, chờ `ANSWER` 2 giây, chờ `COORDINATOR` 5 giây, backoff 0–500 ms khi tái bầu. Dùng thời gian đơn điệu và bộ gửi/đồng hồ thay được để kiểm riêng các nhánh. Không có `ANSWER` thì công bố ứng viên, có `ANSWER` mà thiếu `COORDINATOR` thì tái bầu.
+2. Áp dụng mốc demo V13: heartbeat 1 giây, nghi ngờ sau 3 lần thiếu, chờ `ANSWER` 2 giây, chờ `COORDINATOR` 5 giây, backoff 0–500 ms khi tái bầu. Dùng thời gian đơn điệu và bộ gửi/đồng hồ thay được để kiểm riêng các nhánh. Không có `ANSWER` thì công bố ứng viên, có `ANSWER` mà thiếu `COORDINATOR` thì tái bầu.
 3. `COORDINATOR` cập nhật ứng viên trong giai đoạn phục hồi. Quyền của primary đang hoạt động chỉ thay đổi qua Control. Tự kiểm ba node đủ điều kiện, node ID cao nhất vắng mặt, hai vòng đồng thời, mất notice, bản tin lặp/epoch cũ và node đang `RECOVERING`. Ghi trace T24 và kiểm gate vẫn đóng ở ứng viên.
 
 ### A3 Ràng buộc gate và xác thực peer
@@ -58,7 +58,7 @@ Control có `RecoveryManifestCoordinator.CommitAsync` để Host gọi khi các 
 
 ### A4 Đối soát và chuyển quyền có kiểm soát
 
-1. Mở một recovery run qua đường quản trị. Đóng quyền nghiệp vụ hai participant, chờ hoặc đánh dấu operation còn chưa rõ, rồi xác nhận đã cách ly primary cũ theo V12: dừng Host và ngăn khởi động lại, hoặc tắt máy. Heartbeat timeout chỉ khởi động kiểm tra. Thiếu bằng chứng fence thì giữ đóng.
+1. Mở một recovery run qua đường quản trị. Đóng quyền nghiệp vụ hai participant, chờ hoặc đánh dấu operation còn chưa rõ, rồi xác nhận đã cách ly primary cũ theo V13: dừng Host và ngăn khởi động lại, hoặc tắt máy. Heartbeat timeout chỉ khởi động kiểm tra. Thiếu bằng chứng fence thì giữ đóng.
 2. Kiểm hai participant khác nhau, cùng dataset/schema và quyền hiện hành. Đọc bằng chứng khi đã freeze. So hash tại cùng mốc, kiểm hash chain và projection/result. Nếu một lịch sử là tiền tố của lịch sử kia, dùng lịch sử dài hơn làm nguồn replay ở A5. Cùng index khác hash là conflict và dừng. ID cao hơn chỉ dùng để bầu ứng viên, mốc dữ liệu do đối soát quyết định.
 3. Phía Huy bổ sung migration lưu manifest và API ghi/đọc lại qua adapter quản trị. Mỗi participant lưu manifest cùng quyền mới bền vững trong một transaction cục bộ sau khi dữ liệu khớp. Manifest có `RunId`, old/new epoch, candidate, hai participant, `K`, `HeadHash` và digest. Tiếp tục run dở bằng cùng dữ liệu manifest và cùng epoch. Crash sau lần ghi thứ nhất phải giữ gate đóng cho tới khi xác minh đủ hai bản.
 4. Đọc lại manifest, quyền mới và mốc dữ liệu trên cả hai. Sau khi đều khớp, đặt `StableIndex=K`, mở `PRIMARY_READY` chỉ cho candidate và đánh dấu node kia `BACKUP_READY`. Tự kiểm thiếu participant, thiếu fence, prefix conflict, crash giữa hai lần ghi và readback lệch (T18, T22–T26).
@@ -71,7 +71,7 @@ Control có `RecoveryManifestCoordinator.CommitAsync` để Host gọi khi các 
 
 ### A6 Bootstrap, restart và rejoin
 
-1. Bootstrap mới theo V12 mục 17: xác minh đủ ba dataset mới cùng seed tại K=0, `NodeId` riêng, rồi ghi và đọc lại quyền epoch 1/leader S3 trên cả ba trước khi mở S3. Dữ liệu đã có thì phục hồi theo trạng thái/manifest hiện hành.
+1. Bootstrap mới theo V13 mục 17: xác minh đủ ba dataset mới cùng seed tại K=0, `NodeId` riêng, rồi ghi và đọc lại quyền epoch 1/leader S3 trên cả ba trước khi mở S3. Dữ liệu đã có thì phục hồi theo trạng thái/manifest hiện hành.
 2. Khi node cũ quay lại, giữ `RECOVERING`. Freeze primary ở mốc `K=StableIndex=LastAppliedIndex` sau khi giải quyết thao tác đang chờ. Nếu đúng tiền tố thì gửi phần còn thiếu. Nếu có đuôi khác thì yêu cầu `RepairPlan` do admin xác nhận, archive trước khi dựng lại từ seed và log hiện hành, kiểm lại NodeId riêng. So hash/digest tại K, lưu quyền đã chấp nhận rồi admit node về `BACKUP_READY`. Primary phải còn ít nhất một backup hợp lệ trước khi mở lại.
 3. Chạy G3 với ba server và ba database SQL độc lập khi sender/receiver và transport đã nối. Chạy phần liên quan ở G4 với Gia Quân và Văn Khoa. Lưu SHA, dataset, node/epoch, `RunId`, mốc K, hash/digest, lỗi đã chèn và kết quả thực theo [mẫu record](../testing/TEST_RECORD_TEMPLATE.md). Theo [ma trận nghiệm thu](../testing/TEST_MATRIX.md), đặc biệt T18, T20–T26, T28, T30 và T33.
 

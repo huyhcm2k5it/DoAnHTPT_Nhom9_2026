@@ -1,22 +1,11 @@
 # De6.Contracts
 
-Owner: Gia Quân (phối hợp cả nhóm).
+Hợp đồng chung, Gia Quân phối hợp cả nhóm.
 
-Shared DTOs, typed IDs/enums and config validation. `CanonicalProtocol` now implements command, seed and event hashes plus canonical result/event bytes. Fixed byte fixtures run in `tests/unit/De6.Domain.UnitTests`. These contracts still need review against the SQL store, replica sender and client before G0 can be closed.
+StorageSchema.CurrentVersion=3; HoldPolicy.DurationSeconds=60. Public wire envelope/command/result giữ v1, event mới v2 có Origin/DecisionUtc. Nullable expiry metadata bị bỏ khi null để giữ canonical bytes event1/digest legacy. Seed literal có tên phiên bản cũ là dữ liệu hash bất biến, không được đổi khi sửa tên thiết kế.
 
-Specification: [V12](../../docs/De6_Thiet_Ke_Trien_Khai_V12.md). Team handoff and commands: [repository README](../../README.md).
+CommandHash nội bộ lowercase chuẩn; invalid/uppercase bị từ chối trước event. Public BookingCommandCodec chỉ nhận HOLD/CONFIRM/CANCEL và khóa payload/identity pending. InternalExpiryCommand không phải public RPC. ReservationReadRow có ExpiresAtUtc/TicketId, không gửi ExpiryRequestId nội bộ.
 
-Definition of done for future implementation: reviewed shared contracts, tests for owned V12 cases, error/uncertainty paths, and reproducible evidence. A successful template build does not satisfy business acceptance.
+Manifest canonical giữ format hiện hành vì SchemaVersion đã nằm trong hash; activation V13 yêu cầu schema3. ServingAuthorityStamp chỉ ở trong process, không serialize thành quyền từ client. Không tự sửa DTO/enum/hash ở một module riêng.
 
-## Hướng dẫn bắt đầu
-
-Gia Quân cùng các bên dùng dữ liệu thực hiện theo các bước **Q1–Q3** trong [phân công chi tiết](../../docs/team/Phan_Cong_Nhom9.md#3-gia-quân--domaincoordinator-và-hợp-đồng-chung). Mỗi bước nêu file/API cần cài, cách tự kiểm và phần giao cho bạn khác. Các tên file bổ sung trong hướng dẫn là file cần tạo, không phải implementation đã có.
-
-Đọc phần cổng ghép và luồng HOLD trong tài liệu đó để phối hợp fixture và hiểu các trạng thái LocalApplied/Stable/FINAL. Cả bốn người đều code, test và hoàn thiện phần lý thuyết riêng.
-
-
-## Command binding và tương thích V12
-
-BookingCommandCodec giải mã HOLD/CONFIRM/CANCEL chung cho Host và SDK. Pending phải có payload đúng CommandData/CommandHash; bytes gốc giữ nguyên khi retry. GET_RESULT mới gửi commandHash mong đợi. Host trả commandHash ngoài BusinessResult và báo REQUEST_CONFLICT khi ID trỏ tới nội dung khác. SDK không lưu FINAL lookup thiếu/sai hash. GET_RESULT cũ không có hash vẫn được Host hỗ trợ cho caller cũ; khi triển khai nhóm dùng Host/SDK cùng build. BusinessResult và schema SQL giữ nguyên.
-
-GET_CLUSTER_STATUS có các trường chẩn đoán tùy chọn blockReason, queueDepth, replicationRetryCount và pendingReplication. Chúng không thay điều kiện authority/stable hoặc chứng minh độ bền vững.
+Thiết kế: [V13](../../docs/De6_Thiet_Ke_Trien_Khai_V13.md). Vận hành: [Recovery V13](../../docs/operations/RECOVERY_V13.md). Bằng chứng/giới hạn: [kiểm chứng](../../docs/testing/V13_VERIFICATION.md).

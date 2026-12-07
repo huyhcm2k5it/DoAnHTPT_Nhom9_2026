@@ -142,7 +142,7 @@ public sealed partial class SqlBookingStore
 
     private async Task<VerifiedHistory> History(SqlConnection c,SqlTransaction t,Node node)
     {
-        var entries=new List<PersistedEvent>();var model=new HistoryProjection();var hash=SeedHash();long index=0;
+        var entries=new List<PersistedEvent>();var model=new HistoryProjection();var hash=SeedHash();long index=0;int version=1;
         var checkpoints=new List<RecoveryHistoryCheckpoint>
         {
             new(0,ReadOnlyMemory<byte>.Empty,hash,ProjectionDigest.Compute(options.DatasetId,0,model.Material()))
@@ -154,6 +154,7 @@ public sealed partial class SqlBookingStore
             try
             {
                 var payload=(byte[])reader[7];var e=BookingEventCodec.Read(payload);
+                Require(e.ProtocolVersion>=version,StoreRejection.PrefixConflict);version=e.ProtocolVersion;
                 var entry=new PersistedEvent(options.DatasetId,reader.GetInt64(0),reader.GetInt64(1),reader.GetInt32(2),reader.GetGuid(3),payload,(byte[])reader[6],BookingCanonical.ResultBytes(e.Result));
                 BookingEventCodec.Decode(entry);
                 Require(e.RequestId==reader.GetGuid(4) && entry.LogIndex==++index &&
@@ -175,8 +176,8 @@ public sealed partial class SqlBookingStore
         using(var query=SqlSupport.Command(c,t,"SELECT TripId,SeatNo,Status,CurrentReservationId,CurrentOwnerId,VersionIndex FROM dbo.Seats"))
         await using(var r=await query.ExecuteReaderAsync())
             while(await r.ReadAsync()) seats.Add(new(r.GetInt32(0),r.GetInt32(1),Enum.Parse<SeatStatus>(r.GetString(2),true),r.IsDBNull(3)?null:r.GetGuid(3),r.IsDBNull(4)?null:r.GetString(4),r.GetInt64(5)));
-        using(var query=SqlSupport.Command(c,t,"SELECT TripId,SeatNo,OwnerId,Status,CreatedUtc,UpdatedIndex,ReservationId FROM dbo.Reservations"))
-        await using(var r=await query.ExecuteReaderAsync()) while(await r.ReadAsync()) reservations.Add(ReservationFrom(r,r.GetGuid(6)));
+        using(var query=SqlSupport.Command(c,t,"SELECT TripId,SeatNo,OwnerId,Status,CreatedUtc,UpdatedIndex,ReservationId,ExpiresAtUtc,ExpiryRequestId FROM dbo.Reservations"))
+        await using(var r=await query.ExecuteReaderAsync()) while(await r.ReadAsync()) reservations.Add(ReservationFrom(r,r.GetGuid(6),7));
         using(var query=SqlSupport.Command(c,t,"SELECT TicketId,ReservationId,TripId,SeatNo,OwnerId,SoldUtc,CreatedIndex FROM dbo.Tickets"))
         await using(var r=await query.ExecuteReaderAsync()) while(await r.ReadAsync()) tickets.Add(new(r.GetGuid(0),r.GetGuid(1),r.GetInt32(2),r.GetInt32(3),r.GetString(4),DateTime.SpecifyKind(r.GetDateTime(5),DateTimeKind.Utc),r.GetInt64(6)));
         using(var query=SqlSupport.Command(c,t,"SELECT RequestId,OwnerId,CommandHash,LogIndex,ResultPayloadBytes FROM dbo.RequestResults"))

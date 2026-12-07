@@ -52,18 +52,39 @@ public static class BookingEventCodec
         var value=JsonSerializer.Deserialize<BookingEvent>(payload,Options) ?? throw new ArgumentException("Null event");
         Validate(value);
         if(!payload.SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(value,Options)))
-            throw new ArgumentException("Event payload is not canonical v1");
+            throw new ArgumentException("Event payload is not canonical for its version");
         return value;
     }
 
     private static void Validate(BookingEvent value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        if(value.ProtocolVersion!=1 || value.DatasetId==Guid.Empty || value.EventId==Guid.Empty ||
+        if(value.ProtocolVersion is not (1 or 2) || value.DatasetId==Guid.Empty || value.EventId==Guid.Empty ||
            value.RequestId==Guid.Empty || value.LogIndex<1 || value.Epoch<1 || value.WriterId is <1 or >3 ||
            value.BeforeSeatVersion<0 || value.BeforeSeatVersion>=value.LogIndex ||
            value.Decision is null || value.Result is null || value.CommandData is null || !Enum.IsDefined(value.Decision.Kind))
             throw new ArgumentException("Invalid event metadata");
+        var reservation=value.Decision.ReservationAfter;
+        if(value.ProtocolVersion==1)
+        {
+            if(value.Origin is not null || value.DecisionUtc is not null || value.CommandData.ExpectedExpiresAtUtc is not null ||
+                value.CommandData.Action==BookingAction.Expire || value.Decision.Kind==DecisionKind.HoldExpired ||
+                reservation?.ExpiresAtUtc is not null || reservation?.ExpiryRequestId is not null ||
+                reservation?.Status==ReservationStatus.Expired || value.Result.Code is ResultCodes.OkExpired or ResultCodes.ReservationExpired)
+                throw new ArgumentException("Event v1 cannot contain expiry or v2 metadata");
+        }
+        else
+        {
+            bool system=value.CommandData.Action==BookingAction.Expire;
+            if(value.DecisionUtc is not { Kind:DateTimeKind.Utc } || value.Origin!=(system?"SYSTEM":"CLIENT") ||
+                system!=(value.CommandData.ExpectedExpiresAtUtc is not null) ||
+                value.CommandData.ExpectedExpiresAtUtc is { Kind:not DateTimeKind.Utc })
+                throw new ArgumentException("Event v2 requires a recorded UTC decision and valid origin");
+            if(reservation is not null && (reservation.ExpiresAtUtc.HasValue!=reservation.ExpiryRequestId.HasValue ||
+                reservation.ExpiryRequestId==Guid.Empty || reservation.ExpiresAtUtc is { Kind:not DateTimeKind.Utc } ||
+                reservation.ExpiresAtUtc is { } expiry && expiry!=reservation.CreatedUtc+HoldPolicy.Duration))
+                throw new ArgumentException("Invalid persisted hold expiry metadata");
+        }
         var commandHash=BookingCanonical.CommandHash(value.DatasetId,value.OwnerId,value.CommandData);
         if(commandHash!=value.CommandHash || value.PreviousHash is null || value.PreviousHash.Length!=64 ||
            value.PreviousHash.Any(c=>!char.IsAsciiHexDigit(c) || char.IsUpper(c)))

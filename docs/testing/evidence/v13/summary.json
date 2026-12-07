@@ -1,0 +1,206 @@
+{
+  "recordedUtc": "2026-12-07T02:31:50.713301+00:00",
+  "baseCommit": "76df9c6c013f09f966eb1f85edec44b290950d15",
+  "branch": "codex/de6-v13-booking-fixes",
+  "storageSchema": 3,
+  "holdSeconds": 60,
+  "sdk": "10.0.404",
+  "topology": {
+    "physicalMachineCount": 1,
+    "sqlInstanceCount": 1,
+    "hostProcesses": 3,
+    "physicalLanCertified": false
+  },
+  "build": {
+    "configuration": "Release",
+    "warnings": 0,
+    "errors": 0,
+    "exitCode": 0
+  },
+  "finalSmokeUnitAndSql": [
+    {
+      "suite": "De6.Template.SmokeTests",
+      "exitCode": 0
+    },
+    {
+      "suite": "De6.Client.K6.Tests",
+      "exitCode": 0
+    },
+    {
+      "suite": "De6.Client.Sdk.K3.Tests",
+      "exitCode": 0
+    },
+    {
+      "suite": "De6.Client.Sdk.K4.Tests",
+      "exitCode": 0
+    },
+    {
+      "suite": "De6.Client.Sdk.K5.Tests",
+      "exitCode": 0
+    },
+    {
+      "suite": "De6.Cluster.Control.Tests",
+      "exitCode": 0
+    },
+    {
+      "suite": "De6.Demo.Tests",
+      "exitCode": 0
+    },
+    {
+      "suite": "De6.Domain.UnitTests",
+      "exitCode": 0
+    },
+    {
+      "suite": "De6.Host.Persistence.Tests",
+      "exitCode": 0
+    },
+    {
+      "suite": "De6.Persistence.Contracts.Tests",
+      "exitCode": 0
+    },
+    {
+      "suite": "De6.Transport.Tcp.K2.Tests",
+      "exitCode": 0
+    },
+    {
+      "suite": "De6.Transport.Tcp.Tests",
+      "exitCode": 0
+    },
+    {
+      "suite": "Host SQL probes",
+      "exitCode": 0
+    },
+    {
+      "suite": "SQL hold expiry",
+      "exitCode": 0
+    }
+  ],
+  "fullSqlAndMigration": [
+    {
+      "suite": "full",
+      "exitCode": 0
+    },
+    {
+      "suite": "migration",
+      "exitCode": 0
+    }
+  ],
+  "domainAssertions": 211,
+  "clientK6Assertions": 44,
+  "clusterControlAssertions": 28,
+  "demoSafeguards": 74,
+  "mainform": {
+    "verdict": "PASS",
+    "assertions": 45,
+    "report": "mainform.json",
+    "isolatedFromManualInput": true
+  },
+  "agentLoopback": {
+    "checks": 134,
+    "results": [
+      {
+        "caseId": "T07",
+        "verdict": "PASS"
+      },
+      {
+        "caseId": "T08",
+        "verdict": "PASS"
+      },
+      {
+        "caseId": "T10",
+        "verdict": "PASS"
+      },
+      {
+        "caseId": "T11",
+        "verdict": "PASS"
+      },
+      {
+        "caseId": "T16",
+        "verdict": "PASS"
+      },
+      {
+        "caseId": "T17",
+        "verdict": "PASS"
+      },
+      {
+        "caseId": "T18",
+        "verdict": "PASS"
+      },
+      {
+        "caseId": "T20",
+        "verdict": "PASS"
+      },
+      {
+        "caseId": "T22",
+        "verdict": "PASS"
+      },
+      {
+        "caseId": "T29",
+        "verdict": "PASS"
+      }
+    ]
+  },
+  "recoveryRegression": {
+    "pauseSeconds": 65,
+    "checks": 20,
+    "results": [
+      {
+        "name": "T29 pause exceeds original transport deadline",
+        "verdict": "PASS"
+      },
+      {
+        "name": "T10 timeout does not enqueue a new identity",
+        "verdict": "PASS"
+      },
+      {
+        "name": "Resume exact second Rejoin after first completed",
+        "verdict": "PASS"
+      },
+      {
+        "name": "Cancel recovery process and stop owned cluster",
+        "verdict": "PASS"
+      }
+    ]
+  },
+  "productionS1": {
+    "readOnlyCompared": true,
+    "unchanged": true,
+    "migrated": false,
+    "reset": false
+  },
+  "remainingOwnedFixtureProcesses": 0,
+  "excludedFinalUiAttempt": {
+    "verdict": "FAIL",
+    "reason": "Trace recorded an extra CONFIRM on seat two outside the driver while waiting for expiry; sold before deadline. Retained locally; not counted as PASS."
+  },
+  "logSha256": {
+    "build.log": "d9fe2b3062c971900f4c8d0dee2dd3adc28acf6f5317a009d129640667ded180",
+    "De6.Client.K6.Tests.log": "958cf6902ed59acbb68495d67db9669114d5c1c47887bb7bdf9d61543790f47c",
+    "De6.Client.Sdk.K3.Tests.log": "051781408a1ed00da9cb493fa6e003f0fc567ca3e2bee6e28bb9d5cf58245773",
+    "De6.Client.Sdk.K4.Tests.log": "c756a45f8b897a5a6dd5f2a4edb29d07bbd5e1d922c2d9f0ab7941aca0218a5e",
+    "De6.Client.Sdk.K5.Tests.log": "7e6bda824e7afef98a93d9adf8aacedb9c00fd18d367494bb5c343aa5c69ffb3",
+    "De6.Cluster.Control.Tests.log": "03c5959c1bf5982a16cff172ca4cdb091d7f2f03329d54e8d4e5a948e9bd49f7",
+    "De6.Demo.Tests.log": "60b44ec0b3eadd00e4454b4af811d24145c7085d8a759da59a755b57bb222452",
+    "De6.Domain.UnitTests.log": "fb43509d5ae3be726bf2d8d9e725d6dd90c09f2f8a19038810cfccadfda17618",
+    "De6.Host.Persistence.Tests.log": "ed4afb7edeea23e7a125683e71a1f0a2ed15c22b50b9b0be4026cd1c9a28ee32",
+    "De6.Persistence.Contracts.Tests.log": "31fbc6f332e0f8e2e8e531df22f5696941c362657310f890a606a2755c8edbe7",
+    "De6.Template.SmokeTests.log": "cdf7d44d4b1aac918d3e080dd94c1dd13d07176d9bc0330f25c059ba61ee402b",
+    "De6.Transport.Tcp.K2.Tests.log": "1f3c0652141f3543987512910cbd2cd47987503828cd96eb7ba989d72167fa36",
+    "De6.Transport.Tcp.Tests.log": "154870efa13bf809e51f70a1e5343f198799dec536b32f35c89b2a0c16ee217a",
+    "full-SQL-final.err.log": "dae03f44f1b2922fd605c83b45cb3c746b09d154c2504371e710a42cdcd9adf0",
+    "full-SQL-final.log": "7983990f13c48653162786e42e14a2eb13bdadf95e5074db17af7bca052585da",
+    "full-SQL-shell-attempt.log": "4cb3175bce5a770982a857c686eede6c472243e587e00b65a47eb095b762d778",
+    "Host-SQL-probes.log": "b9a5905760b0427427af6594484080163c53d0f1b5c298ca6a31156f76dcc14d",
+    "migration-SQL-final.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "migration-SQL-final.log": "1be0105d91c0bbf0beb8d5c9d2f88d301e3b568f523c93ae0c89e2bdfd310846",
+    "SQL-hold-expiry.log": "d59508299ef505d68eabafbf11209dfd8fd7bfffc9b384d521ee4cf27cebbf22",
+    "ui-build.log": "84b746583821262d999afdd3d459bf2ae236515fcf10ef2ea08a2abb37a120ba"
+  },
+  "limits": [
+    "No physical three-laptop LAN test",
+    "No real payment or physical fencing certification",
+    "MainForm helper is local review tooling, not clean-clone CI UI coverage",
+    "TTL/migration outside bounded Python core model",
+    "LOGIN/idle deadlines and secret-profile/binary-binding hardening remain in design section15.3"
+  ]
+}

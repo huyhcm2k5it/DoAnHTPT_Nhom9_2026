@@ -11,7 +11,11 @@ public sealed record PendingItem(Guid RequestId, BookingAction Action, int SeatN
 }
 
 /// <summary>Confirmed seat state (from an authoritative snapshot) plus separate pending decoration.</summary>
-public sealed record SeatCell(int SeatNo, SeatStatus? Status, bool HeldByMe, Guid? ReservationId, PendingItem? Pending);
+public sealed record SeatCell(int SeatNo, SeatStatus? Status, bool HeldByMe, Guid? ReservationId, PendingItem? Pending)
+{
+    public DateTime? ExpiresAtUtc { get; init; }
+    public int? HoldSecondsRemaining { get; init; }
+}
 
 public sealed record SeatActions(bool CanHold, bool CanConfirm, bool CanCancel)
 {
@@ -23,7 +27,10 @@ public sealed record TraceEntry(DateTime Utc, string Level, string Message)
     public override string ToString() => $"{Utc.ToLocalTime():HH:mm:ss.fff} [{Level}] {Message}";
 }
 
-public sealed record LastResult(Guid RequestId, int SeatNo, string Code, string Text, bool Success, DateTime Utc);
+public sealed record LastResult(Guid RequestId, int SeatNo, string Code, string Text, bool Success, DateTime Utc)
+{
+    public Guid? TicketId { get; init; }
+}
 
 public sealed record ClientMetrics(int Sent, int Final, int Unresolved, int Rejected, int ResolvedLater, double AverageMs, double P95Ms, double MaxMs);
 
@@ -38,6 +45,7 @@ public static class ResultMessages
         ResultCodes.AlreadySold => "Ghế đã bán",
         ResultCodes.AlreadyConfirmed => "Reservation đã được xác nhận trước đó",
         ResultCodes.ReservationCancelled => "Reservation đã bị hủy",
+        ResultCodes.ReservationExpired => "Lượt giữ ghế đã hết hạn; chờ sơ đồ cập nhật từ server",
         ResultCodes.AlreadyCancelled => "Reservation đã hủy trước đó",
         ResultCodes.TicketNotCancellable => "Vé đã bán, không thể hủy",
         ResultCodes.NotOwner => "Reservation không thuộc quầy này",

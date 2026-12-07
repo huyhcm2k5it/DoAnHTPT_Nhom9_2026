@@ -1322,6 +1322,8 @@ internal static partial class Program
         await RunIntegrationReviewTests();
         await RunReservationWireTests();
         await RunDesignConsistencyTests();
+        await RunRecoveryGenerationTests();
+        await RunHoldExpiryTests();
         Console.WriteLine($"Summary: {_count - _failures}/{_count} tests PASSED.");
         Console.WriteLine($"========================================");
 

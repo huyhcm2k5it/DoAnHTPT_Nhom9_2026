@@ -9,6 +9,16 @@ if (args is ["--json-files"])
     return 0;
 }
 var server = Environment.GetEnvironmentVariable("DE6_TEST_SQL_SERVER") ?? @"lpc:.\SQLEXPRESS";
+if (args is ["--schema-migration"])
+{
+    await SchemaMigrationCases.Run(server);
+    return 0;
+}
+if (args is ["--hold-expiry"])
+{
+    await HoldExpirySqlCases.Run(server);
+    return 0;
+}
 if (args is ["--coordinator"])
 {
     await CoordinatorSqlCase.Run(server);
@@ -120,6 +130,7 @@ try
     Console.WriteLine("PASS H3 historical replay retains event epoch/identity without granting serving rights");
     await AdvancedCases.Run(server,applied.Event);
     await ReviewRegressionCases.Run(server,applied.Event);
+    await SchemaMigrationCases.Run(server);
     await MaintenanceCases.Run(server);
     await PagingSqlCases.Run(server);
     await RecoveryManifestCases.Run(server);

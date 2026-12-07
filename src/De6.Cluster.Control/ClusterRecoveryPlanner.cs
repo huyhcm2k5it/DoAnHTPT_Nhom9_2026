@@ -86,6 +86,8 @@ public static class ClusterRecoveryPlanner
         foreach (var history in nodes)
         {
             history.Validate();
+            if (history.SchemaVersion != StorageSchema.CurrentVersion)
+                throw new InvalidDataException("Recovery requires the current storage schema on every participant.");
             if (history.AcceptedAuthority is not null || history.LastAppliedIndex != 0 ||
                 !CryptographicOperations.FixedTimeEquals(history.HeadHash.Span, SeedHash(history.DatasetId)))
                 throw new InvalidDataException("Bootstrap is allowed only when every node is audited, authority-free and at the matching empty seed.");
@@ -160,7 +162,7 @@ public static class ClusterRecoveryPlanner
         first.Validate();
         second.Validate();
         if (first.NodeId == second.NodeId || first.DatasetId != second.DatasetId ||
-            first.SchemaVersion != second.SchemaVersion)
+            first.SchemaVersion != second.SchemaVersion || first.SchemaVersion != StorageSchema.CurrentVersion)
             throw new InvalidDataException("Recovery participants must be distinct nodes with the same DatasetId and schema.");
         if (!CryptographicOperations.FixedTimeEquals(first.Checkpoints[0].HeadHash.Span, SeedHash(first.DatasetId)) ||
             !CryptographicOperations.FixedTimeEquals(second.Checkpoints[0].HeadHash.Span, SeedHash(second.DatasetId)))
@@ -200,6 +202,8 @@ public static class RecoveryManifestReadbackVerifier
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(readbacks);
         manifest.Validate();
+        if (manifest.SchemaVersion != StorageSchema.CurrentVersion)
+            throw new InvalidDataException("Historical schema manifests cannot authorize activation of the current binary.");
         VerifyFence(manifest, fenceEvidence, fenceVerifier);
         var reports = readbacks.ToArray();
         if (reports.Length != manifest.ParticipantNodeIds.Count ||

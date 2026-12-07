@@ -35,8 +35,9 @@ public sealed class SdkBookingGateway : IBookingGateway
 
     public async Task<ReservationsSnapshot> ReadMyReservationsAsync(CancellationToken cancellationToken)
     {
-        var rows = new List<ReservationData>();
+        var rows = new List<ReservationReadRow>();
         var seen = new HashSet<Guid>();
+        var tickets = new HashSet<Guid>();
         var cursors = new HashSet<string>();
         ReservationsSnapshot? baseline = null;
         string? cursor = null;
@@ -55,6 +56,8 @@ public sealed class SdkBookingGateway : IBookingGateway
             foreach (var row in page.Reservations)
             {
                 if (!seen.Add(row.ReservationId)) throw new InvalidDataException("Duplicated reservation across pages.");
+                if (row.TicketId is { } ticketId && !tickets.Add(ticketId))
+                    throw new InvalidDataException("Duplicated ticket across reservation pages.");
                 rows.Add(row);
             }
             if (paged && next.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))

@@ -96,7 +96,7 @@ public sealed class NodeAgent
         }
         switch (type)
         {
-            case "STATUS": return DemoJson.Element(new { status = "OK", nodeId, profile.DatasetId, lanSessionId = profile.LanSessionId, activeProfileId = activeProfile.ProfileId, sourceSha256, hostAlive = host?.Alive == true, host = host?.Record, workerAlive = worker?.Alive == true, worker = worker?.Record });
+            case "STATUS": return DemoJson.Element(new { status = "OK", nodeId, profile.DatasetId, lanSessionId = profile.LanSessionId, activeProfileId = activeProfile.ProfileId, sourceSha256, hostAlive = host?.Alive == true, hostExitCode = host?.ExitCode, host = host?.Record, workerAlive = worker?.Alive == true, worker = worker?.Record });
             case "PREPARE_CASE":
                 if (profile.Mode != "LAN_NODE") throw new InvalidOperationException("LAN preparation is unavailable on a local agent.");
                 if (host?.Alive == true || worker?.Alive == true) throw new InvalidOperationException("Stop the current owned processes before a new case.");
@@ -153,31 +153,46 @@ public sealed class NodeAgent
     }
     private async Task<JsonElement> ReadSql(CancellationToken token)
     {
-        var options = new SqlStoreOptions(DemoProfile.Connection(profile.SqlServer, activeProfile.Nodes.Single(n => n.Id == nodeId).Database), activeProfile.DatasetId, nodeId);
-        var audit = await new SqlBookingStore(options, new InspectionGate()).AuditLocalAsync(token);
-        await using var sql = new SqlConnection(options.ConnectionString); await sql.OpenAsync(token);
-        async Task<List<Dictionary<string, object?>>> Rows(string query)
+        var current = activeProfile;
+        var node = current.Nodes.Single(n => n.Id == nodeId);
+        var options = new SqlStoreOptions(DemoProfile.Connection(profile.SqlServer, node.Database), current.DatasetId, nodeId);
+        const string stateQuery = "SELECT NodeId,DatasetId,AcceptedEpoch,AcceptedLeader,LastAppliedIndex,CONVERT(varchar(64),HeadHash,2) AS HeadHash FROM dbo.NodeState";
+        // Expiry can append without a user click. Never export a mixture of audit K
+        // and table rows K+1 as one piece of evidence. This retries reads only.
+        for (int attempt = 0; attempt < 3; attempt++)
         {
-            using var cmd = new SqlCommand(query, sql); await using var reader = await cmd.ExecuteReaderAsync(token);
-            var rows = new List<Dictionary<string, object?>>();
-            while (await reader.ReadAsync(token)) { var row = new Dictionary<string, object?>(); for (int i = 0; i < reader.FieldCount; i++) row[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i); rows.Add(row); }
-            return rows;
+            token.ThrowIfCancellationRequested();
+            var audit = await new SqlBookingStore(options, new InspectionGate()).AuditLocalAsync(token);
+            await using var sql = new SqlConnection(options.ConnectionString); await sql.OpenAsync(token);
+            async Task<List<Dictionary<string, object?>>> Rows(string query)
+            {
+                using var cmd = new SqlCommand(query, sql); await using var reader = await cmd.ExecuteReaderAsync(token);
+                var rows = new List<Dictionary<string, object?>>();
+                while (await reader.ReadAsync(token)) { var row = new Dictionary<string, object?>(); for (int i = 0; i < reader.FieldCount; i++) row[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i); rows.Add(row); }
+                return rows;
+            }
+            var state = await Rows(stateQuery);
+            var before = state.Single();
+            if ((Guid)before["DatasetId"]! != current.DatasetId || (int)before["NodeId"]! != nodeId)
+                throw new InvalidDataException("SQL identity mismatch.");
+            var events = await Rows("SELECT LogIndex,Epoch,WriterId,RequestId,EventId,CONVERT(varchar(64),EventHash,2) AS EventHash,PayloadBytes FROM dbo.OperationLog ORDER BY LogIndex");
+            var results = await Rows("SELECT RequestId,LogIndex,ResultPayloadBytes FROM dbo.RequestResults ORDER BY LogIndex");
+            var seats = await Rows("SELECT TripId,SeatNo,Status,CurrentReservationId,CurrentOwnerId,VersionIndex FROM dbo.Seats ORDER BY TripId,SeatNo");
+            var tickets = await Rows("SELECT * FROM dbo.Tickets");
+            var reservations = await Rows("SELECT * FROM dbo.Reservations");
+            var after = (await Rows(stateQuery)).Single();
+            bool consistent = before.All(pair => after.TryGetValue(pair.Key, out var value) && Equals(pair.Value, value)) &&
+                (long)before["LastAppliedIndex"]! == audit.LocalAppliedIndex &&
+                (string)before["HeadHash"]! == Convert.ToHexString(audit.HeadHash.Span);
+            if (!consistent) { await Task.Delay(50, token); continue; }
+            return DemoJson.Element(new
+            {
+                status = "OK", nodeId, database = node.Database, state,
+                audit = new { audit.LocalAppliedIndex, headHash = Convert.ToHexString(audit.HeadHash.Span), digest = Convert.ToHexString(audit.BusinessDigest.Span), audit.MatchesHistory },
+                events, results, seats, tickets, reservations
+            });
         }
-        var state = await Rows("SELECT NodeId,DatasetId,AcceptedEpoch,AcceptedLeader,LastAppliedIndex,CONVERT(varchar(64),HeadHash,2) AS HeadHash FROM dbo.NodeState");
-        if ((Guid)state.Single()["DatasetId"]! != activeProfile.DatasetId || (int)state.Single()["NodeId"]! != nodeId) throw new InvalidDataException("SQL identity mismatch.");
-        return DemoJson.Element(new
-        {
-            status = "OK",
-            nodeId,
-            database = activeProfile.Nodes.Single(n => n.Id == nodeId).Database,
-            state,
-            audit = new { audit.LocalAppliedIndex, headHash = Convert.ToHexString(audit.HeadHash.Span), digest = Convert.ToHexString(audit.BusinessDigest.Span), audit.MatchesHistory },
-            events = await Rows("SELECT LogIndex,Epoch,WriterId,RequestId,EventId,CONVERT(varchar(64),EventHash,2) AS EventHash FROM dbo.OperationLog ORDER BY LogIndex"),
-            results = await Rows("SELECT RequestId,LogIndex,ResultPayloadBytes FROM dbo.RequestResults ORDER BY LogIndex"),
-            seats = await Rows("SELECT TripId,SeatNo,Status,CurrentReservationId,CurrentOwnerId,VersionIndex FROM dbo.Seats ORDER BY TripId,SeatNo"),
-            tickets = await Rows("SELECT * FROM dbo.Tickets"),
-            reservations = await Rows("SELECT * FROM dbo.Reservations")
-        });
+        throw new IOException("SQL evidence changed during the read; retry after the current mutation is stable.");
     }
     private sealed class InspectionGate : IStoreAccessGate
     {

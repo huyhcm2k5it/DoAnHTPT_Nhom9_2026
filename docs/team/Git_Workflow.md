@@ -79,4 +79,4 @@ PR phải ghi: vấn đề/hành vi mới; file/module và hợp đồng đổi;
 4. Khi G5 đạt, mở PR `develop` → `main` kèm ma trận T01–T36, record, cấu hình demo và giới hạn. Nhóm review bản phát hành trước merge; không tự động deploy.
 5. Sau merge, các thành viên fetch và đồng bộ `develop`; nhánh feature đã xong có thể xóa sau khi xác nhận commit đã được tích hợp.
 
-Tài liệu chuẩn: [V12](../De6_Thiet_Ke_Trien_Khai_V12.md), [ma trận kiểm thử](../testing/TEST_MATRIX.md), [mẫu record](../testing/TEST_RECORD_TEMPLATE.md). Mọi đề xuất đổi V12 phải sửa thiết kế, Contracts và test cùng một luồng review.
+Tài liệu chuẩn: [V13](../De6_Thiet_Ke_Trien_Khai_V13.md), [ma trận kiểm thử](../testing/TEST_MATRIX.md), [mẫu record](../testing/TEST_RECORD_TEMPLATE.md). Mọi đề xuất đổi V13 phải sửa thiết kế, Contracts và test cùng một luồng review.

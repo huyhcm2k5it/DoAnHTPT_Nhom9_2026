@@ -55,10 +55,12 @@ public sealed partial class SqlBookingStore
         {
             RequireSnapshot(node,expectedIndex);
             using var command=SqlSupport.Command(connection,transaction,
-                "SELECT TripId,SeatNo,OwnerId,Status,CreatedUtc,UpdatedIndex,ReservationId FROM dbo.Reservations WHERE OwnerId=@owner ORDER BY ReservationId",("@owner",owner));
+                "SELECT r.TripId,r.SeatNo,r.OwnerId,r.Status,r.CreatedUtc,r.UpdatedIndex,r.ReservationId,t.TicketId,r.ExpiresAtUtc,r.ExpiryRequestId " +
+                "FROM dbo.Reservations r LEFT JOIN dbo.Tickets t ON t.ReservationId=r.ReservationId AND t.TripId=r.TripId AND t.SeatNo=r.SeatNo AND t.OwnerId=r.OwnerId " +
+                "WHERE r.OwnerId=@owner ORDER BY r.ReservationId",("@owner",owner));
             await using var reader=await command.ExecuteReaderAsync();
-            var rows=new List<ReservationData>();
-            while(await reader.ReadAsync()) rows.Add(ReservationFrom(reader,reader.GetGuid(6)));
+            var rows=new List<ReservationReadRow>();
+            while(await reader.ReadAsync()) rows.Add(ReservationReadFrom(reader));
             return (new ReservationsSnapshot(options.DatasetId,node.Epoch,node.Index,rows),(PersistedEvent?)null);
         },null,cancellation);
     }
@@ -74,11 +76,13 @@ public sealed partial class SqlBookingStore
         {
             RequireSnapshot(node, expectedIndex);
             using var command = SqlSupport.Command(connection, transaction,
-                "SELECT TripId,SeatNo,OwnerId,Status,CreatedUtc,UpdatedIndex,ReservationId FROM dbo.Reservations WHERE OwnerId=@owner ORDER BY ReservationId OFFSET @offset ROWS FETCH NEXT @count ROWS ONLY",
+                "SELECT r.TripId,r.SeatNo,r.OwnerId,r.Status,r.CreatedUtc,r.UpdatedIndex,r.ReservationId,t.TicketId,r.ExpiresAtUtc,r.ExpiryRequestId " +
+                "FROM dbo.Reservations r LEFT JOIN dbo.Tickets t ON t.ReservationId=r.ReservationId AND t.TripId=r.TripId AND t.SeatNo=r.SeatNo AND t.OwnerId=r.OwnerId " +
+                "WHERE r.OwnerId=@owner ORDER BY r.ReservationId OFFSET @offset ROWS FETCH NEXT @count ROWS ONLY",
                 ("@owner", owner), ("@offset", offset), ("@count", PagingLimits.Reservations + 1));
             await using var reader = await command.ExecuteReaderAsync();
-            var rows = new List<ReservationData>();
-            while (await reader.ReadAsync()) rows.Add(ReservationFrom(reader, reader.GetGuid(6)));
+            var rows = new List<ReservationReadRow>();
+            while (await reader.ReadAsync()) rows.Add(ReservationReadFrom(reader));
             int? next = rows.Count > PagingLimits.Reservations ? checked(offset + PagingLimits.Reservations) : null;
             return (new ReservationsPage(options.DatasetId, node.Epoch, node.Index,
                 rows.Take(PagingLimits.Reservations).ToArray(), next), (PersistedEvent?)null);
@@ -117,5 +121,14 @@ public sealed partial class SqlBookingStore
     {
         Require(node.Epoch>0 && node.Leader==options.NodeId,StoreRejection.StaleAuthority);
         Require(node.Index==expected,StoreRejection.IndexMismatch,node.Index);
+    }
+
+    private static ReservationReadRow ReservationReadFrom(SqlDataReader reader)
+    {
+        var reservation = ReservationFrom(reader, reader.GetGuid(6), 8);
+        Guid? ticketId = reader.IsDBNull(7) ? null : reader.GetGuid(7);
+        Require((reservation.Status == ReservationStatus.Confirmed) == ticketId.HasValue,
+            StoreRejection.InvariantViolation);
+        return ReservationReadRow.From(reservation, ticketId);
     }
 }

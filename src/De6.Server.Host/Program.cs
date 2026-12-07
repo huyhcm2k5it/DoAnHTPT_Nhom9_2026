@@ -37,10 +37,12 @@ using var stop = new CancellationTokenSource();
 Console.CancelKeyPress += (_, eventArgs) => { eventArgs.Cancel = true; stop.Cancel(); };
 if(options.Sql is not null)
 {
+    var startupPhase = "SQL_STARTUP_PROBE";
     try
     {
         if (args.Length == 4 && args[2] == "--prepare-local-bootstrap")
         {
+            startupPhase = "LOCAL_BOOTSTRAP";
             using var first = LocalBootstrap.LockNode(args[1], 1);
             using var second = LocalBootstrap.LockNode(args[1], 2);
             using var third = LocalBootstrap.LockNode(args[1], 3);
@@ -49,7 +51,8 @@ if(options.Sql is not null)
             return 0;
         }
         var storeOptions=SqlPersistenceComposition.CreateStoreOptions(options);
-        var health=await new SqlStorageHealth().ProbeAsync(storeOptions,stop.Token);
+        var health=await new SqlStorageHealth().ProbeStartupAsync(storeOptions,stop.Token,
+            retry => Console.Error.WriteLine($"SQL startup retry: Attempt={retry.Attempt}/{retry.MaximumAttempts} SqlError={retry.SqlErrorNumber} DelayMs={retry.DelayMilliseconds}. Node remains closed."));
         var persistence=HostPersistence.Compose(storeOptions, health);
         var local=persistence.Control.Snapshot;
         Console.WriteLine($"SQL local probe passed: SchemaVersion={health.SchemaVersion} LastAppliedIndex={local.LastAppliedIndex} DelayedDurability={health.DelayedDurability}. No StableIndex or authority was granted.");
@@ -57,7 +60,11 @@ if(options.Sql is not null)
         {
             using var nodeLock = LocalBootstrap.LockNode(args[1], options.NodeId);
             if (args.Length == 4)
+            {
+                startupPhase = "LOCAL_BOOTSTRAP";
                 await LocalBootstrap.RunAsync(args[1], Guid.Parse(args[3]), persistence, stop.Token);
+            }
+            startupPhase = "TLS_LISTENERS";
             Console.WriteLine($"S{options.NodeId} role before listening: {persistence.Control.Snapshot.Role}.");
             await HostTlsRuntime.RunAsync(options, persistence, HostTlsOptions.Load(tlsPath), storeOptions, stop.Token);
             return 0;
@@ -71,7 +78,9 @@ if(options.Sql is not null)
         System.Security.Cryptography.CryptographicException or System.Net.Sockets.SocketException or
         StoreRejectedException or StorageUncertainException)
     {
-        Console.Error.WriteLine($"Host startup failed: {exception.Message}");
+        var sqlError = exception is SqlException sql ? $" SqlError={sql.Number}" :
+            exception is SqlStartupProbeException retry && retry.SqlErrorNumber is { } number ? $" SqlError={number}" : "";
+        Console.Error.WriteLine($"Host startup failed [{startupPhase}{sqlError}]: {exception.Message}");
         return 1;
     }
 }

@@ -2,7 +2,7 @@
 
 ## Mục tiêu trong hai tuần
 
-Nhóm hoàn thiện bản cơ sở bán vé một chuyến, 10 ghế, ba server và ba quầy theo V12. Bốn thành viên hiện tại đều trực tiếp viết code, kiểm thử, review và trình bày một phần lý thuyết gắn với module mình làm. Công việc replication và TCP được chia vào bốn module để không phụ thuộc vào một đầu mối duy nhất.
+Nhóm hoàn thiện bản cơ sở bán vé một chuyến, 10 ghế, ba server và ba quầy theo V13. Bốn thành viên hiện tại đều trực tiếp viết code, kiểm thử, review và trình bày một phần lý thuyết gắn với module mình làm. Công việc replication và TCP được chia vào bốn module để không phụ thuộc vào một đầu mối duy nhất.
 
 | Thành viên | Tuần 1 | Tuần 2 |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Nhóm hoàn thiện bản cơ sở bán vé một chuyến, 10 ghế, ba server 
 
 Cuối mỗi tuần, mỗi người bàn giao code, lệnh kiểm thử và record thực tế, ghi rõ phần đã đạt, lỗi còn lại và phụ thuộc. Không chia lịch theo ngày. T01–T36 chỉ được đánh dấu PASS khi có đủ oracle và record.
 
-Nguồn kỹ thuật là [thiết kế V12](../De6_Thiet_Ke_Trien_Khai_V12.md), đặc biệt mục 6–17 và 20–23. Hai tuần là kế hoạch làm việc, không phải bằng chứng hệ thống đã hoàn tất hoặc đạt CLO.
+Nguồn kỹ thuật là [thiết kế V13](../De6_Thiet_Ke_Trien_Khai_V13.md), đặc biệt mục 6–17 và 20–23. Hai tuần là kế hoạch làm việc, không phải bằng chứng hệ thống đã hoàn tất hoặc đạt CLO.
 
 ## Trách nhiệm và cách ghép
 
@@ -29,7 +29,7 @@ Quyền trách nhiệm ở các ranh giới được chia rõ. Gia Quân chốt 
 
 ## Lý thuyết gắn với code
 
-Mỗi người tự viết phần giải thích bằng lời của mình. Bài bảo vệ nêu giả thiết, bước thuật toán, bất biến, giới hạn và trace có đối chiếu với code/test. Trang dưới đây là trang in trong bản sách nhóm đã đối chiếu; nội dung thiết kế và giới hạn triển khai theo V12.
+Mỗi người tự viết phần giải thích bằng lời của mình. Bài bảo vệ nêu giả thiết, bước thuật toán, bất biến, giới hạn và trace có đối chiếu với code/test. Trang dưới đây là trang in trong bản sách nhóm đã đối chiếu; nội dung thiết kế và giới hạn triển khai theo V13.
 
 | Người | Lý thuyết và tài liệu | Code gắn với lý thuyết | Trace/demo |
 | --- | --- | --- | --- |
@@ -38,13 +38,13 @@ Mỗi người tự viết phần giải thích bằng lời của mình. Bài b
 | Đức An | Bully mục 2.3.5.1, tr. 59; phục hồi mục 2.6.6, tr. 88; ND7, ND12 | Election, fencing, manifest, RecoveryContext và rejoin | `ELECTION → ANSWER → COORDINATOR`, sau đó đối chiếu hai participant; T22, T24–T25, T28 |
 | Văn Khoa | RPC mục 2.1.2, tr. 25–29; định danh mục 2.2.1, tr. 34; khách/chủ tin cậy mục 2.6.3, tr. 82–84; ND2/ND12 | Framing, SDK, pending, reconnect và WinForms | Lưu identity → gửi → UNKNOWN → `GET_RESULT` cùng RequestId; T17, T31, T34 |
 
-Sách nền tảng không thay giao thức V12. Nhóm phân biệt rõ mục 2.6.6 là Phục hồi, mục 2.6.5 là Cam kết phân tán. Cả bốn người đều hiểu coordinator, Bully và primary-backup.
+Sách nền tảng không thay giao thức V13. Nhóm phân biệt rõ mục 2.6.6 là Phục hồi, mục 2.6.5 là Cam kết phân tán. Cả bốn người đều hiểu coordinator, Bully và primary-backup.
 
 ## Huy — SQL/Persistence và receiver
 
 **Tuần 1**
 
-1. **H1, schema và seed.** Tạo migration có phiên bản cho bảy bảng theo V12 mục 9, seed chuyến 1 và 10 ghế AVAILABLE. Giữ DatasetId chung, NodeId riêng. Kiểm khóa ghép, uniqueness và seed chạy lặp an toàn. Bàn giao sơ đồ và kiểu dữ liệu cho Gia Quân.
+1. **H1, schema và seed.** Tạo migration có phiên bản cho bảy bảng theo V13 mục 9, seed chuyến 1 và 10 ghế AVAILABLE. Giữ DatasetId chung, NodeId riêng. Kiểm khóa ghép, uniqueness và seed chạy lặp an toàn. Bàn giao sơ đồ và kiểu dữ liệu cho Gia Quân.
 2. **H2, Apply nguyên tử.** Cài `SqlBookingStore` và `SqlApplyTransaction`. Trong một transaction kiểm authority, index, RequestId và áp dụng decision. Ghi projection, log, ResultPayload và NodeState cùng commit bền vững. Không gọi mạng khi đang giữ transaction.
 3. **H3, receiver backup.** Nhận `APPEND_APPLY` từ peer đã được Đức An xác thực. Kiểm dataset, prefix, index, bytes và before-version rồi gọi `AppendAndApplyAsync`. Chỉ trả receipt/ACK sau commit. Duplicate cùng bytes chỉ ACK lại, event khác cùng index là conflict, thiếu index là GAP.
 4. **H4, snapshot và kết quả.** Đọc seats, reservations, result cùng `AppliedIndex` trong snapshot thống nhất. Lọc theo OwnerId từ phiên. Khi commit outcome chưa rõ, tra log/request trước khi cho phép thử lại.
@@ -134,4 +134,4 @@ Mỗi PR nêu module/file, hợp đồng ảnh hưởng, cổng G, mã test T, l
 2. Đức An xác minh peer/gate, Gia Quân kiểm identity và quyết định theo trạng thái ổn định.
 3. Huy transaction ghi reservation, event, result và index rồi commit. Đây là LocalApplied, chưa phải FINAL.
 4. Gia Quân gửi đúng event. Huy ở backup Apply và commit rồi mới trả receipt. Gia Quân đối chiếu receipt, cập nhật Stable và trả FINAL.
-5. Nếu response mất, Văn Khoa truy vấn lại cùng RequestId. Duplicate không tạo event thứ hai. Nếu thiếu ACK, cụm trả UNKNOWN và giữ gate theo quy tắc V12.
+5. Nếu response mất, Văn Khoa truy vấn lại cùng RequestId. Duplicate không tạo event thứ hai. Nếu thiếu ACK, cụm trả UNKNOWN và giữ gate theo quy tắc V13.

@@ -41,22 +41,27 @@ public static class ReadModelCodec
         Guid datasetId = Guid.Parse(root.GetProperty("datasetId").GetString()!);
         long epoch = root.GetProperty("epoch").GetInt64();
         long applied = root.GetProperty("appliedIndex").GetInt64();
-        List<ReservationData> list = [];
+        List<ReservationReadRow> list = [];
         foreach (JsonElement item in root.GetProperty("reservations").EnumerateArray())
         {
-            list.Add(new ReservationData(
+            list.Add(new ReservationReadRow(
                 Guid.Parse(item.GetProperty("reservationId").GetString()!),
                 item.GetProperty("tripId").GetInt32(),
                 item.GetProperty("seatNo").GetInt32(),
                 item.GetProperty("ownerId").GetString()!,
                 Enum.Parse<ReservationStatus>(item.GetProperty("status").GetString()!, ignoreCase: true),
                 item.GetProperty("createdUtc").GetDateTime().ToUniversalTime(),
-                item.GetProperty("updatedIndex").GetInt64()));
+                item.GetProperty("updatedIndex").GetInt64(),
+                ReadTicketId(item), ReadExpiry(item)));
         }
         if (datasetId == Guid.Empty || epoch < 1 || applied < 0 || list.Any(r =>
             r.ReservationId == Guid.Empty || r.TripId != 1 || r.SeatNo is < 1 or > 10 ||
-            !Enum.IsDefined(r.Status) || r.UpdatedIndex < 1 || r.UpdatedIndex > applied) ||
-            list.Select(r => r.ReservationId).Distinct().Count() != list.Count)
+            !Enum.IsDefined(r.Status) || r.UpdatedIndex < 1 || r.UpdatedIndex > applied ||
+            r.TicketId == Guid.Empty || r.TicketId.HasValue && r.Status != ReservationStatus.Confirmed ||
+            r.ExpiresAtUtc is { } deadline && deadline != r.CreatedUtc + HoldPolicy.Duration ||
+            r.Status == ReservationStatus.Expired && r.ExpiresAtUtc is null) ||
+            list.Select(r => r.ReservationId).Distinct().Count() != list.Count ||
+            list.Where(r => r.TicketId.HasValue).Select(r => r.TicketId).Distinct().Count() != list.Count(r => r.TicketId.HasValue))
             throw new InvalidDataException("Invalid reservation snapshot metadata.");
         return new ReservationsSnapshot(datasetId, epoch, applied, list);
     }
@@ -98,7 +103,7 @@ public static class ReadModelCodec
             writer.WriteNumber("epoch", snapshot.Epoch);
             writer.WriteNumber("appliedIndex", snapshot.AppliedIndex);
             writer.WriteStartArray("reservations");
-            foreach (ReservationData item in snapshot.Reservations)
+            foreach (ReservationReadRow item in snapshot.Reservations)
             {
                 writer.WriteStartObject();
                 writer.WriteString("reservationId", item.ReservationId.ToString("N"));
@@ -108,6 +113,10 @@ public static class ReadModelCodec
                 writer.WriteString("status", item.Status.ToString().ToUpperInvariant());
                 writer.WriteString("createdUtc", item.CreatedUtc.ToString("o"));
                 writer.WriteNumber("updatedIndex", item.UpdatedIndex);
+                if (item.TicketId is { } ticketId) writer.WriteString("ticketId", ticketId.ToString("N"));
+                else writer.WriteNull("ticketId");
+                if (item.ExpiresAtUtc is { } expiry) writer.WriteString("expiresAtUtc", expiry.ToString("O"));
+                else writer.WriteNull("expiresAtUtc");
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -122,6 +131,24 @@ public static class ReadModelCodec
 
     private static Guid? OptionalGuid(JsonElement item, string name) =>
         item.TryGetProperty(name, out JsonElement e) && e.ValueKind == JsonValueKind.String ? Guid.Parse(e.GetString()!) : null;
+
+    private static Guid? ReadTicketId(JsonElement item)
+    {
+        // Optional for older read responses. Never synthesize a ticket from seat or reservation identity.
+        if (!item.TryGetProperty("ticketId", out var value) || value.ValueKind == JsonValueKind.Null) return null;
+        if (value.ValueKind != JsonValueKind.String || !Guid.TryParse(value.GetString(), out var ticketId))
+            throw new InvalidDataException("Invalid reservation ticket identity.");
+        return ticketId;
+    }
+
+    private static DateTime? ReadExpiry(JsonElement item)
+    {
+        if (!item.TryGetProperty("expiresAtUtc", out var value) || value.ValueKind == JsonValueKind.Null) return null;
+        if (value.ValueKind != JsonValueKind.String || !DateTime.TryParse(value.GetString(),
+            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var expiry) ||
+            expiry.Kind != DateTimeKind.Utc) throw new InvalidDataException("Invalid reservation UTC deadline.");
+        return expiry;
+    }
 
     private static string? OptionalString(JsonElement item, string name) =>
         item.TryGetProperty(name, out JsonElement e) && e.ValueKind == JsonValueKind.String ? e.GetString() : null;

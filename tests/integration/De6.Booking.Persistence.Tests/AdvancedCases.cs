@@ -176,6 +176,8 @@ internal static class AdvancedCases
                 SqlTest.Require(gate.Blocked && await N(db.ConnectionString,"SELECT COUNT(*) FROM dbo.OperationLog")==0,"Unsafe durable mode wrote data");
             });
         }
+        await TicketReadSqlCases.Run(server);
+        await HoldExpirySqlCases.Run(server);
         Console.WriteLine($"SQL advanced cases: {count} passed");
     }
     private sealed class FaultObserver(bool after) : IApplyObserver

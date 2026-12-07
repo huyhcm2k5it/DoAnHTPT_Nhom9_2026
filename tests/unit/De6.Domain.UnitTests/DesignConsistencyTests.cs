@@ -144,10 +144,19 @@ internal static partial class Program
     }
     private sealed class ReviewReplicationGate : IAuthorityGate, IPendingReplicationGate
     {
+        private long _generation;
         public bool CanServe { get; private set; } = true;
         public long CurrentEpoch => 1;
         public int LeaderId => 1;
         public int ResumeCalls;
+        public ServingAuthorityStamp? CaptureServingAuthority() => CanServe ? new(_generation, CurrentEpoch, LeaderId) : null;
+        public bool IsCurrent(ServingAuthorityStamp authority) =>
+            CanServe && authority == new ServingAuthorityStamp(_generation, CurrentEpoch, LeaderId);
+        public bool TryBlockUncertain(ServingAuthorityStamp authority)
+        {
+            if (!IsCurrent(authority)) return false;
+            BlockUncertain(); return true;
+        }
         internal readonly TaskCompletionSource Terminal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private PersistedEvent? _pending;
         public bool TryBlockPendingReplication(PersistedEvent e)
@@ -155,8 +164,9 @@ internal static partial class Program
             if (!ReferenceEquals(Interlocked.CompareExchange(ref _pending, null, e), e)) return false;
             CanServe = false; Terminal.TrySetResult(); return true;
         }
-        public void BlockUncertain() { CanServe=false; _pending=null; Terminal.TrySetResult(); }
-        public bool TryPauseForReplication(PersistedEvent e) { CanServe=false; _pending=e; return true; }
+        public void BlockUncertain() { CanServe=false; _generation++; _pending=null; Terminal.TrySetResult(); }
+        public bool TryPauseForReplication(PersistedEvent e, ServingAuthorityStamp authority)
+        { if (!IsCurrent(authority)) return false; CanServe=false; _pending=e; return true; }
         public bool IsPendingReplication(PersistedEvent e) => ReferenceEquals(_pending,e);
         public bool TryResumeAfterReplication(PersistedEvent e,AppliedReceipt receipt)
         { ResumeCalls++; CanServe=true; _pending=null; Terminal.TrySetResult(); return true; }

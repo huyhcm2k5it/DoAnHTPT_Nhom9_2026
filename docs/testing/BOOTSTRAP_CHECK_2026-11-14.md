@@ -1,5 +1,6 @@
 # Kết quả kiểm tra bộ khung ngày 14 tháng 11 năm 2026
 
+> Hồ sơ lịch sử tại ngày ghi; không mô tả bản V13 hiện tại. Xem [thiết kế V13](../De6_Thiet_Ke_Trien_Khai_V13.md) và hồ sơ kiểm chứng bản sửa trước khi vận hành.
 Môi trường: Windows 10 x64, .NET SDK 10.0.404; cấu hình Release. Đây là kết quả bộ khung khởi động, không phải nghiệm thu hệ thống bán vé phân tán.
 
 | Kiểm tra | Kết quả thực tế |
@@ -25,6 +26,6 @@ foreach ($id in 1..3) {
 }
 ```
 
-UI đã được build; kiểm tra `--check` chỉ xác minh cấu hình rồi thoát, không xác nhận thao tác giao diện. Chưa có SQL Apply, TCP/TLS listener, login, booking, Bully, replication, fencing/promotion hoặc pending store thật. Những phần đó phải được bốn thành viên hiện tại triển khai và nghiệm thu theo [V12](../De6_Thiet_Ke_Trien_Khai_V12.md) cùng [ma trận kiểm thử](TEST_MATRIX.md).
+UI đã được build; kiểm tra `--check` chỉ xác minh cấu hình rồi thoát, không xác nhận thao tác giao diện. Chưa có SQL Apply, TCP/TLS listener, login, booking, Bully, replication, fencing/promotion hoặc pending store thật. Những phần đó phải được bốn thành viên hiện tại triển khai và nghiệm thu theo [V12](../De6_Thiet_Ke_Trien_Khai_V13.md) cùng [ma trận kiểm thử](TEST_MATRIX.md).
 
 GitHub Actions đã được cấu hình trong `.github/workflows/build.yml`. Kết quả chạy CI trên GitHub cần xem tại trang Actions; không suy từ kết quả local thành CI từ xa đã đạt.

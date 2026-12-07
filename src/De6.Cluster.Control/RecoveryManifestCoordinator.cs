@@ -16,6 +16,8 @@ public static class RecoveryManifestCoordinator
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(participants);
         manifest.Validate();
+        if (manifest.SchemaVersion != StorageSchema.CurrentVersion)
+            throw new InvalidDataException("A recovery commit requires the current storage schema; historical manifests are read-only evidence.");
         if (!participants.Keys.Order().SequenceEqual(manifest.ParticipantNodeIds.Order()))
             throw new InvalidDataException("The supplied stores must match the manifest participants.");
 

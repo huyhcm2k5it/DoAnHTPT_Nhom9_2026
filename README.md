@@ -1,16 +1,24 @@
 # Đồ án HTPT — Nhóm 9
 
-Mô phỏng bán vé một chuyến tàu 10 ghế theo [đặc tả V12](docs/De6_Thiet_Ke_Trien_Khai_V12.md): coordinator tập trung, Bully chọn ứng viên và primary-backup đồng bộ. Repo: [DoAnHTPT_Nhom9_2026](https://github.com/huyhcm2k5it/DoAnHTPT_Nhom9_2026).
+Mô phỏng bán vé một chuyến tàu 10 ghế theo [đặc tả V13](docs/De6_Thiet_Ke_Trien_Khai_V13.md): coordinator tập trung, Bully chọn ứng viên và primary-backup đồng bộ. Repo: [DoAnHTPT_Nhom9_2026](https://github.com/huyhcm2k5it/DoAnHTPT_Nhom9_2026).
 
 ## Trạng thái hiện tại
 
 Host đã ghép coordinator, transaction SQL, TCP/TLS cho quầy và peer, Bully chọn ứng viên và quy trình phục hồi bằng manifest. Quầy WinForms dùng SDK thật để đăng nhập, đọc mười ghế, HOLD/CONFIRM/CANCEL, lưu pending và tra kết quả. Mỗi Host khởi động ở RECOVERING với quyền phục vụ đóng; cần bootstrap/phục hồi đúng quy trình trước khi bán. FINAL yêu cầu primary và ít nhất một backup lưu bền vững cùng event/result. Bully không tự cấp quyền ghi.
 
-Hướng dẫn vận hành hiện hành nằm trong [Recovery V12](docs/operations/RECOVERY_V12.md). Kết quả build, unit, SQL, TLS và ba tiến trình Host trên một máy được ghi riêng trong [bằng chứng local](docs/testing/LOCAL_INTEGRATION_EVIDENCE.md). Nghiệm thu ba máy LAN thật vẫn cần record [T01–T36](docs/testing/TEST_MATRIX.md).
+Hướng dẫn vận hành hiện hành nằm trong [Recovery V13](docs/operations/RECOVERY_V13.md). Kết quả build, unit, SQL, TLS và ba tiến trình Host trên một máy được ghi riêng trong [bằng chứng local](docs/testing/LOCAL_INTEGRATION_EVIDENCE.md). Nghiệm thu ba máy LAN thật vẫn cần record [T01–T36](docs/testing/TEST_MATRIX.md).
 
 Đích triển khai là ba server có ba SQL Server 2022 độc lập và ba quầy A/B/C. Máy kiểm thử Persistence hiện là SQL Server 2025 Express, chưa xác nhận riêng trên engine 2022; build và chạy kiểm tra bộ khung hiện tại không cần cơ sở dữ liệu.
 
 Hướng dẫn phần Huy: [chạy H1–H4 và xem database trong SSMS](docs/implementation/HUY_WEEK1_RUNBOOK.md), [oracle/rebuild tuần 2](docs/implementation/HUY_WEEK2_RUNBOOK.md), và [hồ sơ hoàn tất H1–H6 kèm kết quả kiểm chứng](docs/implementation/HUY_COMPLETION_RECORD.md). SQL test riêng: `scripts/test-huy-sql.ps1`.
+
+## Bản sửa V13 — 07/12/2026
+
+Giữ ghế mới **60 giây**; hết hạn được primary ghi/nhân bản thành EXPIRED. CONFIRM quá hạn không phát vé; countdown client không tự giải phóng. MainForm hiển thị full TicketId, sao chép và tra lại từ server sau restart. Lỗi completion cũ phá Maintenance được chặn bằng serving generation; SQL startup có retry SELECT-only hữu hạn, không retry mutation.
+
+**Binary mới cần schema3.** Database LAN đang dùng chưa được nâng trong lượt sửa code; thực hiện backup, dừng Host cũ và nâng đồng bộ theo [Recovery V13](docs/operations/RECOVERY_V13.md) trước khi chạy. Không reset data hoặc dùng seed Bootstrap để thay recovery. Event/result v1 và legacy holds NULL được giữ nguyên.
+
+Kết quả cụ thể: [kiểm chứng bản sửa](docs/testing/V13_VERIFICATION.md). [Word V13](docs/De6_Thiet_Ke_Trien_Khai_V13.docx) · [PDF V13](docs/De6_Thiet_Ke_Trien_Khai_V13.pdf). Còn nghiệm thu ba laptop thật; hardening ngoài ba lỗi được ghi tại thiết kế mục15.3.
 
 ## Chuẩn bị và kiểm tra nhanh
 
@@ -81,7 +89,7 @@ DoAnHTPT_Nhom9_2026/
 ├── config/
 │   └── lan/                     # Ba máy LAN, mỗi máy một server và database
 ├── database/
-│   ├── schema/                  # Hợp đồng schema tương lai
+│   ├── schema/                  # Hợp đồng schema3, nâng qua migration
 │   ├── migrations/              # Migration có phiên bản tương lai
 │   ├── seed/                    # Seed dataset dùng chung tương lai
 │   └── oracle/                  # Truy vấn chứng minh bất biến tương lai
@@ -97,7 +105,7 @@ DoAnHTPT_Nhom9_2026/
 └── DoAnHTPT_Nhom9_2026.sln       # Solution
 ```
 
-Các thư mục module có hướng dẫn sở hữu; thư mục SQL/test dự kiến không đồng nghĩa đã có schema hoặc kiểm thử nghiệp vụ hoàn chỉnh. Tài liệu V11 giữ để tham khảo lịch sử; triển khai theo V12 và `APPEND_APPLY`, không ghép PREPARED/COMMITTED của V11.
+Các thư mục module có hướng dẫn sở hữu và liên kết thiết kế V13. SQL/schema3 và các bộ kiểm thử đã triển khai có kết quả riêng trong hồ sơ kiểm chứng; sự tồn tại một thư mục hoặc CI smoke không thay cho nghiệm thu LAN. Tài liệu V11 giữ để tham khảo lịch sử; triển khai theo V13 và `APPEND_APPLY`, không ghép PREPARED/COMMITTED của V11.
 
 ## Cấu hình LAN
 
@@ -129,7 +137,7 @@ Mỗi người đồng thời phụ trách lý thuyết gắn với code và dem
 
 Bản Word phân công bốn thành viên, chia theo hai tuần và ghi rõ đầu việc, file/API, cách tự kiểm, bàn giao, reviewer và lý thuyết nằm tại [Phân công nhiệm vụ nhóm 9](docs/team/Phan_Cong_Nhiem_Vu_Nhom9_4_Thanh_Vien.docx). Bản Markdown có cùng nội dung chi tiết tại [docs/team/Phan_Cong_Nhom9.md](docs/team/Phan_Cong_Nhom9.md).
 
-Mỗi module chỉ hoàn tất khi build được, hợp đồng V12 thống nhất, có test/oracle phù hợp và được reviewer xác nhận. Từng mã [T01–T36](docs/testing/TEST_MATRIX.md) phải có [record bằng chứng](docs/testing/TEST_RECORD_TEMPLATE.md): commit SHA, dataset, cấu hình, log ba node, SQL oracle và sự khác nhau giữa LocalApplied, Stable, FINAL. Tất cả test nghiệp vụ trong ma trận bắt đầu ở trạng thái **CHƯA CHẠY**; CI smoke thành công không đổi trạng thái này.
+Mỗi module chỉ hoàn tất khi build được, hợp đồng V13 thống nhất, có test/oracle phù hợp và được reviewer xác nhận. Từng mã [T01–T36](docs/testing/TEST_MATRIX.md) phải có [record bằng chứng](docs/testing/TEST_RECORD_TEMPLATE.md): commit SHA, dataset, cấu hình, log ba node, SQL oracle và sự khác nhau giữa LocalApplied, Stable, FINAL. Tất cả test nghiệp vụ trong ma trận bắt đầu ở trạng thái **CHƯA CHẠY**; CI smoke thành công không đổi trạng thái này.
 
 ## Báo cáo lý thuyết gắn với code
 
@@ -142,11 +150,11 @@ Các phần lý thuyết và phụ lục tích hợp theo ND2/ND7/ND10/ND11/ND12
 - Văn Khoa: [file báo cáo riêng](docs/report/05_van_khoa_truyen_thong.md).
 
 
-## Hoàn thiện độ tin cậy V12 ngày 01/12/2026
+## Nền tảng độ tin cậy ngày 01/12/2026
 
 - Heartbeat từng peer chạy độc lập với vòng phát hiện lỗi. Peer mất mạng không chặn peer khỏe; vẫn giữ điều kiện fence/đối soát khi chuyển primary.
 - BookingCommandCodec dùng chung giữa Contracts, Host và pending SDK. Identity/hash phải khớp payload cả khi lưu mới và mở lại pending v1.
 - GET_RESULT gửi CommandHash, FINAL lookup phải kèm hash khớp. ID dùng lại với command khác báo REQUEST_CONFLICT và giữ pending để điều tra. Nâng Host/SDK cùng build; BusinessResult v1 và dữ liệu SQL giữ nguyên.
 - Sau UNKNOWN, một worker đối soát đúng event với backoff có trần và jitter. Receipt sai không mở gate, conflict/freeze/đổi authority dừng quyền đối soát cũ. Log và status có số liệu hàng đợi/đối soát.
 
-Bộ hồi quy L01–L06 và kiểm tra lịch sử nghiệp vụ hữu hạn bổ sung cho ma trận LAN. Xem [V12 mục 20.1](docs/De6_Thiet_Ke_Trien_Khai_V12.md#201-kiểm-thử-hồi-quy-bổ-sung-khi-rà-kiến-trúc) và [record chạy thực](docs/testing/LOCAL_INTEGRATION_EVIDENCE.md). Các điều chỉnh hỗ trợ định danh, tiến trình/luồng, giao tác, chịu lỗi và nhân bản trong môn; ba cơ chế trọng tâm giữ nguyên.
+Bộ hồi quy L01–L06 và kiểm tra lịch sử nghiệp vụ hữu hạn bổ sung cho ma trận LAN. Xem [V13 mục 20.1](docs/De6_Thiet_Ke_Trien_Khai_V13.md#201-kiểm-thử-hồi-quy-bổ-sung-khi-rà-kiến-trúc) và [record chạy thực](docs/testing/LOCAL_INTEGRATION_EVIDENCE.md). Các điều chỉnh hỗ trợ định danh, tiến trình/luồng, giao tác, chịu lỗi và nhân bản trong môn; ba cơ chế trọng tâm giữ nguyên.

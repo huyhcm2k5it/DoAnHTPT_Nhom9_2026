@@ -1,11 +1,11 @@
 # Triển khai Huy tuần 1
 
-Phạm vi H1–H4 theo phân công và V12 mục 7–11, 14, 16. Nhánh `feature/huy-database`; không triển khai coordinator, bầu chọn, replication mạng hoặc tự mở quyền bán vé.
+Phạm vi H1–H4 theo phân công và V13 mục 7–11, 14, 16. Nhánh `feature/huy-database`; không triển khai coordinator, bầu chọn, replication mạng hoặc tự mở quyền bán vé.
 
 ## Quyết định triển khai
 
 - Dùng Microsoft.Data.SqlClient 7.1.2, SQL Server 2022 trở lên. Máy kiểm thử hiện có SQL Server 2025 Express; phải báo đúng môi trường, không gọi là đã kiểm thử trên 2022.
-- Giữ bảy bảng V12. Phiên bản/checksum migration lưu bằng extended properties của database, không thêm bảng nghiệp vụ khác. Seed chỉ tạo dataset mới trong DB chưa có dữ liệu; chạy lại cùng dataset/node là idempotent, khác thì từ chối.
+- Giữ bảy bảng V13. Phiên bản/checksum migration lưu bằng extended properties của database, không thêm bảng nghiệp vụ khác. Seed chỉ tạo dataset mới trong DB chưa có dữ liệu; chạy lại cùng dataset/node là idempotent, khác thì từ chối.
 - Primary gọi decision engine được truyền vào; engine chạy đồng bộ trên trạng thái đọc trong cùng transaction. Huy không thay Gia Quân cài toàn bộ nghiệp vụ. Fixture engine chỉ nằm trong test.
 - Contracts bổ sung after-images, booking event và các interface store/gate/decision. Encoder có thứ tự cố định và fixture; cần Gia Quân cùng các bên review trước merge G0.
 - Store bắt buộc nhận gate do Control/coordinator cung cấp, không có gate mở mặc định. Lease phải đồng bộ với freeze và giữ suốt transaction; store không tự cấp authority, tăng StableIndex hoặc trả FINAL.
@@ -35,4 +35,4 @@ Thêm project test SQL tích hợp vào solution, script riêng chạy SQL rõ r
 
 ## Nguồn kỹ thuật
 
-[SqlClient trên NuGet](https://www.nuget.org/packages/Microsoft.Data.SqlClient/7.1.2), [Microsoft về transaction durability](https://learn.microsoft.com/en-us/sql/relational-databases/logs/control-transaction-durability), [V12](../De6_Thiet_Ke_Trien_Khai_V12.md), [phân công](../team/Phan_Cong_Nhom9.md).
+[SqlClient trên NuGet](https://www.nuget.org/packages/Microsoft.Data.SqlClient/7.1.2), [Microsoft về transaction durability](https://learn.microsoft.com/en-us/sql/relational-databases/logs/control-transaction-durability), [V13](../De6_Thiet_Ke_Trien_Khai_V13.md), [phân công](../team/Phan_Cong_Nhom9.md).

@@ -7,6 +7,9 @@ public interface IAuthorityGate
     bool CanServe { get; }
     long CurrentEpoch { get; }
     int LeaderId { get; }
+    ServingAuthorityStamp? CaptureServingAuthority();
+    bool IsCurrent(ServingAuthorityStamp stamp);
+    bool TryBlockUncertain(ServingAuthorityStamp stamp);
     void BlockUncertain();
 }
 
@@ -18,16 +21,16 @@ public interface IBookingStore : IRequestResultLookup
 
     Task<StoreApplyResult> DecideAndApplyAsync(
         AuthenticatedCommand command,
-        AcceptedAuthority authority,
+        ServingAuthorityStamp authority,
         long expectedNextIndex,
         CancellationToken cancellationToken = default);
 
-    Task MarkStableAsync(long logIndex, CancellationToken cancellationToken = default);
+    Task MarkStableAsync(long logIndex, ServingAuthorityStamp authority, CancellationToken cancellationToken = default);
 }
 
 public interface IPendingReplicationGate
 {
-    bool TryPauseForReplication(PersistedEvent entry);
+    bool TryPauseForReplication(PersistedEvent entry, ServingAuthorityStamp authority);
     bool IsPendingReplication(PersistedEvent entry);
     // Check and terminal block must be one state transition, excluding freeze/activation.
     bool TryBlockPendingReplication(PersistedEvent entry);
@@ -48,11 +51,17 @@ public interface ICommandCoordinator : IAsyncDisposable
 
 public interface IBackupAvailabilityGate
 {
-    void ReportBackupAvailability(AcceptedAuthority authority, long stableIndex, bool available);
+    void ReportBackupAvailability(ServingAuthorityStamp authority, long stableIndex, bool available);
 }
 
 public interface IReservationPageStore
 {
     ValueTask<ReservationsPage> ReadReservationsPageAsync(string owner, long expectedIndex, int offset,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IDueExpiryStore
+{
+    Task<IReadOnlyList<InternalExpiryCommand>> ReadDueExpiriesAsync(long expectedIndex, DateTime utcNow,
         CancellationToken cancellationToken = default);
 }

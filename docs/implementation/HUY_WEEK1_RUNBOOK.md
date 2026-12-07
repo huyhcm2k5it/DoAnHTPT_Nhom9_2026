@@ -11,7 +11,7 @@ git switch feature/huy-database
 
 Máy mới chưa có nhánh local dùng `git switch --track origin/feature/huy-database`. Không ghi đè thay đổi cá nhân. Cần Windows, .NET SDK 10.x và SQL Server local. Máy kiểm thử hiện là 2025 Express 17.0.1000.7; DDL hướng tới 2022 trở lên nhưng chưa có bằng chứng chạy riêng engine 2022.
 
-Trong SSMS kết nối `.\SQLEXPRESS`, Windows Authentication. Tool dùng cùng instance qua shared memory `lpc:.\SQLEXPRESS`. TrustServerCertificate chỉ dành cho kết nối SQL local trong môi trường phát triển, không thay quy tắc TLS peer/client của V12. Script tìm dotnet trên PATH rồi `.tools/dotnet/dotnet.exe`.
+Trong SSMS kết nối `.\SQLEXPRESS`, Windows Authentication. Tool dùng cùng instance qua shared memory `lpc:.\SQLEXPRESS`. TrustServerCertificate chỉ dành cho kết nối SQL local trong môi trường phát triển, không thay quy tắc TLS peer/client của V13. Script tìm dotnet trên PATH rồi `.tools/dotnet/dotnet.exe`.
 
 NuGet.Config dùng nuget.org, pin Microsoft.Data.SqlClient 7.1.2. Nếu NuGet.org lỗi mạng, restore trước bằng mirror Microsoft:
 
@@ -57,7 +57,7 @@ SELECT NodeId,DatasetId,AcceptedEpoch,AcceptedLeader,
        LastAppliedIndex,HeadHash,SchemaVersion FROM dbo.NodeState;
 ```
 
-DB mới có 10 ghế AVAILABLE, AcceptedEpoch=0, AcceptedLeader=NULL, LastAppliedIndex=0. Đây là trạng thái chưa cấp quyền. Không UPDATE authority tay để mở bán; UPDATE kích hoạt trong test chỉ dành cho DB tạm. Cấp quyền thật thuộc Control của Đức An theo điều kiện V12.
+DB mới có 10 ghế AVAILABLE, AcceptedEpoch=0, AcceptedLeader=NULL, LastAppliedIndex=0. Đây là trạng thái chưa cấp quyền. Không UPDATE authority tay để mở bán; UPDATE kích hoạt trong test chỉ dành cho DB tạm. Cấp quyền thật thuộc Control của Đức An theo điều kiện V13.
 
 ## Các file phải nắm
 

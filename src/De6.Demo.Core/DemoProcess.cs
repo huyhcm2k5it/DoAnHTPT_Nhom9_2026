@@ -11,6 +11,7 @@ public sealed class DemoProcess : IDisposable
     private readonly StreamWriter stdout, stderr;
     public DemoProcessRecord Record { get; }
     public bool Alive => !process.HasExited;
+    public int? ExitCode => process.HasExited ? process.ExitCode : null;
     public DemoProcess(string executable, IEnumerable<string> arguments, string workingDirectory, string logPrefix, Dictionary<string, string>? environment = null, bool visible = false)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(logPrefix)!);

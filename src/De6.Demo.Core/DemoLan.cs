@@ -149,7 +149,7 @@ public static class DemoLan
         var endpoints = p.Nodes.Select(n => new NodeEndpoint(n.Id, n.Host, n.ClientPort, n.PeerPort)).ToArray();
         foreach (var n in p.Nodes)
         {
-            DemoJson.Save(n.ServerConfig, new ServerOptions(n.Id, p.DatasetId, endpoints, $"data/servers/s{n.Id}", new(p.SqlServer, n.Database)));
+            DemoJson.Save(n.ServerConfig, new ServerOptions(n.Id, p.DatasetId, endpoints, $"data/servers/s{n.Id}", new(p.SqlServer, n.Database, DemoProfile.SqlConnectTimeoutSeconds)));
             DemoJson.Save(n.ClientConfig, new ClientOptions(n.Id, ((char)('A' + n.Id - 1)).ToString(), p.DatasetId, endpoints, $"data/clients/c{n.Id}"));
         }
         DemoJson.Save(Path.Combine(p.Root, "client-pins.json"), p.Nodes.ToDictionary(n => n.Id, n => n.Pin));

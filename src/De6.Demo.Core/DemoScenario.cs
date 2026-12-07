@@ -169,14 +169,24 @@ public sealed class DemoScenario : IAsyncDisposable
                         }
                         await AssertUnstable();
                     });
-                    Add("Cho replication tiếp tục", "FINAL rồi mới đọc được ghế HELD", async () =>
+                    Add("Cho replication tiếp tục", "FINAL rồi mới đọc được HELD hoặc expiry đã Stable", async () =>
                     {
                         await rpc.Release(3, RunId);
                         var outcome = await MutationOutcome();
                         await WaitStable(3, 1, 40);
                         Final(Status(outcome) == "FINAL" ? outcome : await Result(3));
                         var reply = await rpc.Client(3, new { type = "GET_SEATS" }); Evidence("read-after-stable", reply);
-                        DemoEvidence.RequireHeldSeats(stableSeats!.Value, reply, expectedResult!.Value, "C"); await OneEvent();
+                        var board = DemoEvidence.ParseSeats(reply);
+                        if (board.Seats.Single(s => s.SeatNo == 1).Status == SeatStatus.Held)
+                            DemoEvidence.RequireHeldSeats(stableSeats!.Value, reply, expectedResult!.Value, "C");
+                        else
+                        {
+                            var sql = await Sql(3, "expired-after-stable");
+                            var expired = DemoEvidence.RequireSingleHoldWithOptionalExpiry(sql, Environment.Profile.DatasetId, RequestId)
+                                ?? throw new DemoAssertionException("Available seat has no matching durable expiry event.");
+                            DemoEvidence.RequireExpiredSeats(stableSeats!.Value, reply, expectedResult!.Value, expired.LogIndex);
+                        }
+                        await OneEvent();
                     });
                 }
                 break;
@@ -262,18 +272,55 @@ public sealed class DemoScenario : IAsyncDisposable
                 Assert(histories.EnumerateArray().All(h => h.GetProperty("frozen").GetBoolean() && h.GetProperty("auditVerified").GetBoolean()), "Final history was not frozen and audited.");
                 var source = histories.EnumerateArray().Single(h => h.GetProperty("nodeId").GetInt32() == primary).Clone();
                 if (frozenSource is { } earlier)
-                    Assert(earlier.GetProperty("lastAppliedIndex").GetInt64() == source.GetProperty("lastAppliedIndex").GetInt64() &&
-                        earlier.GetProperty("headHash").GetString() == source.GetProperty("headHash").GetString() &&
-                        earlier.GetProperty("businessDigest").GetString() == source.GetProperty("businessDigest").GetString(), "Business history changed between final frozen audits.");
+                {
+                    long earlierIndex = earlier.GetProperty("lastAppliedIndex").GetInt64();
+                    var checkpoint = source.GetProperty("checkpoints").EnumerateArray()
+                        .SingleOrDefault(p => p.GetProperty("index").GetInt64() == earlierIndex);
+                    Assert(source.GetProperty("lastAppliedIndex").GetInt64() >= earlierIndex &&
+                        checkpoint.ValueKind == JsonValueKind.Object &&
+                        checkpoint.GetProperty("headHash").GetString() == earlier.GetProperty("headHash").GetString() &&
+                        checkpoint.GetProperty("businessDigest").GetString() == earlier.GetProperty("businessDigest").GetString(),
+                        "Later final audit does not extend the exact earlier audited prefix.");
+                }
                 frozenSource = source;
             }
-            await DemoEnvironment.Wait(async () => { var rows = await Task.WhenAll(Enumerable.Range(1, 3).Select(i => Sql(i, "final-probe"))); return rows.Select(x => x.GetProperty("audit").GetProperty("localAppliedIndex").GetInt64()).Distinct().Count() == 1; }, "Replicas converge", 40, token: lifetime.Token);
-            var snapshots = await Snapshot("final"); var audits = snapshots.Select(x => x.GetProperty("audit")).ToArray();
+            JsonElement[] snapshots = [];
+            await DemoEnvironment.Wait(async () =>
+            {
+                snapshots = await Snapshot("final");
+                var samples = snapshots.Select(x => x.GetProperty("audit")).ToArray();
+                Assert(samples.All(a => a.GetProperty("matchesHistory").GetBoolean()), "SQL oracle mismatch.");
+                foreach (var group in samples.GroupBy(a => a.GetProperty("localAppliedIndex").GetInt64()))
+                    Assert(group.Select(a => a.GetProperty("headHash").GetString()).Distinct().Count() == 1 &&
+                        group.Select(a => a.GetProperty("digest").GetString()).Distinct().Count() == 1,
+                        "Same K but different hash/digest.");
+                return samples.Select(a => a.GetProperty("localAppliedIndex").GetInt64()).Distinct().Count() == 1;
+            }, "Replicas converge", 40, token: lifetime.Token);
+            var audits = snapshots.Select(x => x.GetProperty("audit")).ToArray();
             Assert(audits.All(a => a.GetProperty("matchesHistory").GetBoolean()), "SQL oracle mismatch.");
-            Assert(audits.Select(a => a.GetProperty("headHash").GetString()).Distinct().Count() == 1 && audits.Select(a => a.GetProperty("digest").GetString()).Distinct().Count() == 1, "Same K but different hash/digest.");
-            Assert(audits.All(a => a.GetProperty("localAppliedIndex").GetInt64() == frozenSource!.Value.GetProperty("lastAppliedIndex").GetInt64() &&
-                a.GetProperty("headHash").GetString() == Convert.ToHexString(Convert.FromBase64String(frozenSource.Value.GetProperty("headHash").GetString()!)) &&
-                a.GetProperty("digest").GetString() == Convert.ToHexString(Convert.FromBase64String(frozenSource.Value.GetProperty("businessDigest").GetString()!))), "Live SQL differs from the final frozen prefix.");
+            Assert(audits.Select(a => a.GetProperty("localAppliedIndex").GetInt64()).Distinct().Count() == 1 &&
+                audits.Select(a => a.GetProperty("headHash").GetString()).Distinct().Count() == 1 &&
+                audits.Select(a => a.GetProperty("digest").GetString()).Distinct().Count() == 1, "Replicas have different K/hash/digest.");
+            long frozenIndex = frozenSource!.Value.GetProperty("lastAppliedIndex").GetInt64();
+            string frozenHash = Convert.ToHexString(Convert.FromBase64String(frozenSource.Value.GetProperty("headHash").GetString()!));
+            string frozenDigest = Convert.ToHexString(Convert.FromBase64String(frozenSource.Value.GetProperty("businessDigest").GetString()!));
+            foreach (var snapshot in snapshots)
+            {
+                if (CaseId == "T22")
+                    Assert(snapshot.GetProperty("events").GetArrayLength() == 0 && snapshot.GetProperty("results").GetArrayLength() == 0 &&
+                        snapshot.GetProperty("reservations").GetArrayLength() == 0 && snapshot.GetProperty("tickets").GetArrayLength() == 0 &&
+                        snapshot.GetProperty("audit").GetProperty("localAppliedIndex").GetInt64() == 0,
+                        "Refused promotion created business data.");
+                else
+                    DemoEvidence.RequireSingleHoldWithOptionalExpiry(snapshot, Environment.Profile.DatasetId, RequestId);
+                var audit = snapshot.GetProperty("audit");
+                long currentIndex = audit.GetProperty("localAppliedIndex").GetInt64();
+                bool extendsPrefix = frozenIndex == 0 || snapshot.GetProperty("events").EnumerateArray().Any(e =>
+                    e.GetProperty("LogIndex").GetInt64() == frozenIndex && e.GetProperty("EventHash").GetString() == frozenHash);
+                Assert(currentIndex >= frozenIndex && extendsPrefix &&
+                    (currentIndex != frozenIndex || audit.GetProperty("digest").GetString() == frozenDigest),
+                    "Live SQL does not preserve the final frozen prefix.");
+            }
             Cleanup = "READY_FOR_NEXT_CASE";
         });
     }
@@ -335,7 +382,7 @@ public sealed class DemoScenario : IAsyncDisposable
             r.GetProperty("role").GetString() == (r.GetProperty("nodeId").GetInt32() == primary ? "PRIMARYREADY" : "BACKUPREADY"));
     }, "Cluster READY", token: lifetime.Token);
     private async Task WaitStable(int node, long index, int seconds = 20) => await DemoEnvironment.Wait(async () =>
-    { var s = await rpc.Status(node); return s.GetProperty("stableIndex").GetInt64() == index && s.GetProperty("role").GetString() == "PRIMARYREADY"; }, "Stable index", seconds, token: lifetime.Token);
+    { var s = await rpc.Status(node); return s.GetProperty("stableIndex").GetInt64() >= index && s.GetProperty("role").GetString() == "PRIMARYREADY"; }, "Stable index", seconds, token: lifetime.Token);
     private async Task AssertUnstable()
     {
         var s = await rpc.Status(3); Evidence("unstable-status", s);

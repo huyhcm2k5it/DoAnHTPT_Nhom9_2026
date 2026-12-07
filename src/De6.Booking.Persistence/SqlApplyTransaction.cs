@@ -9,6 +9,8 @@ public sealed partial class SqlBookingStore
     {
         var p=value.Decision; var s=state.Seat; var r=p.ReservationAfter; var after=p.SeatAfter;
         var command=value.CommandData;
+        if(state.CurrentReservation is { } currentMetadata) ValidateExpiryMetadata(currentMetadata);
+        if(state.RequestedReservation is { } requestedMetadata) ValidateExpiryMetadata(requestedMetadata);
         Require(value.BeforeSeatVersion==s.VersionIndex && s.VersionIndex<value.LogIndex,StoreRejection.InvariantViolation);
         if(s.Status==SeatStatus.Available)
             Require(state.CurrentReservation==null && state.CurrentTicket==null && s.ReservationId==null && s.OwnerId==null,StoreRejection.InvariantViolation);
@@ -36,13 +38,17 @@ public sealed partial class SqlBookingStore
             Require(command.Action==BookingAction.Hold && s.Status==SeatStatus.Available && r.Status==ReservationStatus.Held &&
                 after.Status==SeatStatus.Held && after.ReservationId==r.ReservationId && after.OwnerId==r.OwnerId && p.TicketCreated==null &&
                 value.Result==new BusinessResult("OK_HELD",1,s.SeatNo,r.ReservationId,null),StoreRejection.InvariantViolation);
+            Require(value.ProtocolVersion==1 ? r.ExpiresAtUtc is null && r.ExpiryRequestId is null :
+                r.CreatedUtc==value.DecisionUtc && r.ExpiresAtUtc==value.DecisionUtc+HoldPolicy.Duration &&
+                r.ExpiryRequestId is not null && r.ExpiryRequestId!=value.RequestId,StoreRejection.InvariantViolation);
             return;
         }
         var old=state.RequestedReservation;
         Require(old!=null && old.ReservationId==command.ReservationId && old.ReservationId==s.ReservationId &&
             old.OwnerId==value.OwnerId && old.TripId==command.TripId && old.SeatNo==command.SeatNo &&
             old.Status==ReservationStatus.Held && s.Status==SeatStatus.Held &&
-            r.ReservationId==old.ReservationId && r.CreatedUtc==old.CreatedUtc,StoreRejection.InvariantViolation);
+            r.ReservationId==old.ReservationId && r.CreatedUtc==old.CreatedUtc &&
+            r.ExpiresAtUtc==old.ExpiresAtUtc && r.ExpiryRequestId==old.ExpiryRequestId,StoreRejection.InvariantViolation);
         if(p.Kind==DecisionKind.SoldConfirmed)
         {
             var ticket=p.TicketCreated;
@@ -52,7 +58,17 @@ public sealed partial class SqlBookingStore
                 ticket.SeatNo==s.SeatNo && ticket.OwnerId==value.OwnerId && ticket.CreatedIndex==value.LogIndex &&
                 ticket.SoldUtc.Kind==DateTimeKind.Utc && value.Result==new BusinessResult("OK_SOLD",1,s.SeatNo,r.ReservationId,ticket.TicketId),
                 StoreRejection.InvariantViolation);
+            Require(value.ProtocolVersion==1 ? old.ExpiresAtUtc is null :
+                ticket.SoldUtc==value.DecisionUtc && (old.ExpiresAtUtc is null || value.DecisionUtc<old.ExpiresAtUtc),
+                StoreRejection.InvariantViolation);
         }
+        else if(p.Kind==DecisionKind.HoldExpired)
+            Require(value.ProtocolVersion==2 && command.Action==BookingAction.Expire && value.Origin=="SYSTEM" &&
+                old.ExpiryRequestId==value.RequestId && old.ExpiresAtUtc==command.ExpectedExpiresAtUtc &&
+                old.ExpiresAtUtc is not null && value.DecisionUtc>=old.ExpiresAtUtc &&
+                r.Status==ReservationStatus.Expired && after.Status==SeatStatus.Available &&
+                after.ReservationId is null && after.OwnerId is null && p.TicketCreated is null &&
+                value.Result==new BusinessResult(ResultCodes.OkExpired,1,s.SeatNo,r.ReservationId,null),StoreRejection.InvariantViolation);
         else
             Require(p.Kind==DecisionKind.HoldCancelled && command.Action==BookingAction.Cancel && r.Status==ReservationStatus.Cancelled &&
                 after.Status==SeatStatus.Available && after.ReservationId==null && after.OwnerId==null && p.TicketCreated==null &&
@@ -61,6 +77,7 @@ public sealed partial class SqlBookingStore
 
     private static BusinessResult? ExpectedNoChange(BookingEvent e,BookingState state)
     {
+        if(e.CommandData.Action==BookingAction.Expire) return null; // Early/obsolete expiry must not append an event or consume its ID.
         string? code; Guid? reservation=null; Guid? ticket=null;
         if(e.CommandData.Action==BookingAction.Hold)
             code=state.Seat.Status switch { SeatStatus.Held=>"SEAT_BUSY",SeatStatus.Sold=>"ALREADY_SOLD",_=>null };
@@ -84,6 +101,14 @@ public sealed partial class SqlBookingStore
                 code=e.CommandData.Action==BookingAction.Cancel?"ALREADY_CANCELLED":"RESERVATION_CANCELLED";
                 if(code=="ALREADY_CANCELLED") reservation=r.ReservationId;
             }
+            else if(r.Status==ReservationStatus.Expired) code=ResultCodes.ReservationExpired;
+            else if(e.CommandData.Action==BookingAction.Confirm && r.ExpiresAtUtc is { } deadline &&
+                e.ProtocolVersion==2 && e.DecisionUtc>=deadline)
+            {
+                Require(state.Seat.Status==SeatStatus.Held && state.Seat.ReservationId==r.ReservationId &&
+                    state.Seat.OwnerId==r.OwnerId,StoreRejection.InvariantViolation);
+                code=ResultCodes.ReservationExpired;
+            }
             else code=null;
         }
         return code==null ? null : new(code,1,e.CommandData.SeatNo,reservation,ticket);
@@ -91,14 +116,20 @@ public sealed partial class SqlBookingStore
 
     private async Task Apply(SqlConnection connection,SqlTransaction transaction,Node node,BookingEvent value,PersistedEvent entry,BookingState state,bool appendLog=true)
     {
+        if(value.ProtocolVersion==1 && node.Index>0)
+        {
+            var tail=await FindEvent(connection,transaction,"l.LogIndex=@id",node.Index);
+            Require(tail is not null && BookingEventCodec.Decode(tail).ProtocolVersion==1,StoreRejection.PrefixConflict);
+        }
         if(value.Decision.Kind!=DecisionKind.NoChange)
         {
             var r=value.Decision.ReservationAfter!;
             var args=new (string,object?)[] {("@id",r.ReservationId),("@trip",r.TripId),("@seat",r.SeatNo),("@owner",r.OwnerId),
-                ("@status",r.Status.ToString().ToUpperInvariant()),("@utc",r.CreatedUtc),("@idx",r.UpdatedIndex)};
+                ("@status",r.Status.ToString().ToUpperInvariant()),("@utc",r.CreatedUtc),("@idx",r.UpdatedIndex),
+                ("@expires",r.ExpiresAtUtc),("@expiryRequest",r.ExpiryRequestId)};
             if(value.Decision.Kind==DecisionKind.HeldCreated)
                 await SqlSupport.Execute(connection,transaction,
-                    "INSERT dbo.Reservations(ReservationId,TripId,SeatNo,OwnerId,Status,CreatedUtc,UpdatedIndex) VALUES(@id,@trip,@seat,@owner,@status,@utc,@idx)",CancellationToken.None,args);
+                    "INSERT dbo.Reservations(ReservationId,TripId,SeatNo,OwnerId,Status,CreatedUtc,UpdatedIndex,ExpiresAtUtc,ExpiryRequestId) VALUES(@id,@trip,@seat,@owner,@status,@utc,@idx,@expires,@expiryRequest)",CancellationToken.None,args);
             else
             {
                 var rows=await SqlSupport.Execute(connection,transaction,
@@ -128,4 +159,9 @@ public sealed partial class SqlBookingStore
             CancellationToken.None,("@idx",entry.LogIndex),("@hash",entry.EventHash.ToArray()),("@before",node.Index),
             ("@previous",node.Hash),("@dataset",options.DatasetId),("@node",options.NodeId))==1,StoreRejection.PrefixConflict);
     }
+
+    private static void ValidateExpiryMetadata(ReservationData r) => Require(
+        r.ExpiresAtUtc.HasValue==r.ExpiryRequestId.HasValue && r.ExpiryRequestId!=Guid.Empty &&
+        (r.ExpiresAtUtc is null || r.ExpiresAtUtc.Value.Kind==DateTimeKind.Utc && r.ExpiresAtUtc==r.CreatedUtc+HoldPolicy.Duration) &&
+        (r.Status!=ReservationStatus.Expired || r.ExpiresAtUtc is not null),StoreRejection.InvariantViolation);
 }

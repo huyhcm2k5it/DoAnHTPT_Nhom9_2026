@@ -2,7 +2,7 @@
 
 **Đồ án Các hệ thống phân tán PTIT · Nhóm 9 · Đề 6 · Huy, H1–H6**
 
-Mỗi thao tác bán vé phải giữ nhất quán ghế, chỗ giữ, vé và kết quả tra cứu, kể cả khi yêu cầu bị gửi lại hoặc node gặp sự cố. Phần Huy áp dụng ND11 về giao tác và tương tranh, sau đó nối bằng chứng lưu cục bộ với primary-backup theo ND14 và phục hồi theo ND12. Phần đối chiếu nội dung theo đề và V12. Mã CLO chính thức cần xác nhận theo đề cương lớp. [Phân công nhóm](../team/Phan_Cong_Nhom9.md) · [Thiết kế V12](../De6_Thiet_Ke_Trien_Khai_V12.md)
+Mỗi thao tác bán vé phải giữ nhất quán ghế, chỗ giữ, vé và kết quả tra cứu, kể cả khi yêu cầu bị gửi lại hoặc node gặp sự cố. Phần Huy áp dụng ND11 về giao tác và tương tranh, sau đó nối bằng chứng lưu cục bộ với primary-backup theo ND14 và phục hồi theo ND12. Phần đối chiếu nội dung theo đề và V13. Mã CLO chính thức cần xác nhận theo đề cương lớp. [Phân công nhóm](../team/Phan_Cong_Nhom9.md) · [Thiết kế V13](../De6_Thiet_Ke_Trien_Khai_V13.md)
 
 ## ACID trong transaction Apply
 
@@ -50,7 +50,7 @@ Khi gửi lại cùng event, backup so toàn bộ định danh, bytes, hash và 
 | Oracle cho thấy gì? | Tại mốc K, nó kiểm dữ liệu nghiệp vụ và kết quả có khớp với log hợp lệ khi dựng lại. Để kết luận về nhiều node cần so chứng cứ ở từng node và kiểm quyền. |
 | Event epoch cũ còn được replay không? | Có, khi run được cấp quyền, nguồn khớp và entry nằm đúng prefix. Quyền của run được kiểm riêng với metadata lịch sử. |
 
-Nguồn tham khảo dùng khi trình bày: Lê Ngọc Bảo, bài giảng HTPT PTIT ND11, ND12, ND14 theo ánh xạ trong V12. Nguyễn Xuân Anh, *Bài giảng Hệ thống phân tán*, PTIT, 2014, mục 2.5/2.5.1/2.5.3, tr. 74–77, và mục 2.8.5.2, tr. 106–107.
+Nguồn tham khảo dùng khi trình bày: Lê Ngọc Bảo, bài giảng HTPT PTIT ND11, ND12, ND14 theo ánh xạ trong V13. Nguyễn Xuân Anh, *Bài giảng Hệ thống phân tán*, PTIT, 2014, mục 2.5/2.5.1/2.5.3, tr. 74–77, và mục 2.8.5.2, tr. 106–107.
 
 ## Code và kiểm thử để bảo vệ
 
