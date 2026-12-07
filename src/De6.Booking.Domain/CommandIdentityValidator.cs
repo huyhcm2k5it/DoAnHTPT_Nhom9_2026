@@ -39,9 +39,14 @@ public static class CommandIdentityValidator
         AuthenticatedCommand authenticatedCommand,
         Guid expectedDatasetId,
         IRequestResultLookup? lookup = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool internalExpiry = false)
     {
         var identity = authenticatedCommand.Identity;
+        if (!Enum.IsDefined(identity.Command.Action) ||
+            internalExpiry != (identity.Command.Action == BookingAction.Expire) ||
+            !internalExpiry && identity.Command.ExpectedExpiresAtUtc is not null)
+            return new ValidationResult(ValidationStatus.RejectedBeforeEvent, "INTERNAL_EXPIRY_ONLY");
 
         // 1. Basic structural validation
         if (identity.DatasetId == Guid.Empty || identity.DatasetId != expectedDatasetId)
@@ -62,7 +67,7 @@ public static class CommandIdentityValidator
         if (identity.Command.Action == BookingAction.Hold && identity.Command.ReservationId.HasValue)
             return new ValidationResult(ValidationStatus.RejectedBeforeEvent, "HOLD_MUST_NOT_HAVE_RESERVATION_ID");
 
-        if ((identity.Command.Action == BookingAction.Confirm || identity.Command.Action == BookingAction.Cancel) &&
+        if ((identity.Command.Action == BookingAction.Confirm || identity.Command.Action == BookingAction.Cancel || internalExpiry) &&
             (!identity.Command.ReservationId.HasValue || identity.Command.ReservationId.Value == Guid.Empty))
             return new ValidationResult(ValidationStatus.RejectedBeforeEvent, "RESERVATION_ID_REQUIRED");
 
@@ -70,20 +75,14 @@ public static class CommandIdentityValidator
         string computedHash;
         try
         {
-            computedHash = CanonicalProtocol.ComputeCommandHashString(
-                identity.DatasetId,
-                identity.OwnerId,
-                identity.Command.Action,
-                identity.Command.TripId,
-                identity.Command.SeatNo,
-                identity.Command.ReservationId);
+            computedHash = BookingCanonical.CommandHash(identity.DatasetId, identity.OwnerId, identity.Command);
         }
         catch (Exception ex)
         {
             return new ValidationResult(ValidationStatus.RejectedBeforeEvent, $"HASH_COMPUTATION_ERROR: {ex.Message}");
         }
 
-        if (!string.Equals(identity.CommandHash, computedHash, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(identity.CommandHash, computedHash, StringComparison.Ordinal))
             return new ValidationResult(ValidationStatus.RejectedBeforeEvent, "COMMAND_HASH_MISMATCH");
 
         // 3. Dedup check against existing store records
@@ -92,7 +91,7 @@ public static class CommandIdentityValidator
             var existing = await lookup.FindByRequestIdAsync(identity.RequestId, cancellationToken).ConfigureAwait(false);
             if (existing is not null)
             {
-                var hashMatch = string.Equals(existing.CommandHash, identity.CommandHash, StringComparison.OrdinalIgnoreCase);
+                var hashMatch = string.Equals(existing.CommandHash, identity.CommandHash, StringComparison.Ordinal);
                 var ownerMatch = string.Equals(existing.OwnerId, identity.OwnerId, StringComparison.Ordinal);
 
                 if (hashMatch && ownerMatch)

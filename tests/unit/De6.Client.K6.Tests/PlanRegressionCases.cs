@@ -173,7 +173,7 @@ internal sealed class PagesFactory(Guid dataset, string mode) : IClientNodeConne
         public Task<ClientEnvelope> SendAsync(ClientEnvelope request, CancellationToken token)
         {
             int offset = request.Payload.TryGetProperty("cursor", out var cursor) ? int.Parse(cursor.GetString()!) : 0;
-            var rows = Enumerable.Range(offset, Math.Min(128, 6000 - offset)).Select(i => new ReservationData(
+            var rows = Enumerable.Range(offset, Math.Min(128, 6000 - offset)).Select(i => new ReservationReadRow(
                 Guid.Parse($"00000000-0000-0000-0000-{(factory.Mode == "duplicate" && offset > 0 ? i - offset : i + 1):D12}"),
                 1, 1, "A", ReservationStatus.Cancelled, DateTime.UnixEpoch, 6000)).ToArray();
             using var document = JsonDocument.Parse(ReadModelCodec.WriteReservations(new(factory.Dataset,

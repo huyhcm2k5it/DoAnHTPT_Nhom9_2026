@@ -1,6 +1,7 @@
 # Review thiết kế đồ án bán vé tàu 10 ghế theo học phần HTPT PTIT
 
-Đã có [thiết kế triển khai V12](<C:/Users/ADMIN/Downloads/DoAnHTPT_Nhom9_2026/docs/De6_Thiet_Ke_Trien_Khai_V12.md>) sau review kiến trúc bổ sung. Bản review này lưu các nhận xét đối với V11; dùng V12 làm đặc tả triển khai hiện hành. Đặc biệt, Apply tại primary trước replication không tự nó sai nếu khóa công bố và chỉ FINAL sau đủ bản bền vững; không áp dụng máy móc yêu cầu giữ PREPARED/COMMITTED của V11 vào giao thức V12.
+> Hồ sơ lịch sử tại ngày ghi; không mô tả bản V13 hiện tại. Xem [thiết kế V13](docs/De6_Thiet_Ke_Trien_Khai_V13.md) và hồ sơ kiểm chứng bản sửa trước khi vận hành.
+Đã có [thiết kế triển khai V12](<C:/Users/ADMIN/Downloads/DoAnHTPT_Nhom9_2026/docs/De6_Thiet_Ke_Trien_Khai_V13.md>) sau review kiến trúc bổ sung. Bản review này lưu các nhận xét đối với V11; dùng V12 làm đặc tả triển khai hiện hành. Đặc biệt, Apply tại primary trước replication không tự nó sai nếu khóa công bố và chỉ FINAL sau đủ bản bền vững; không áp dụng máy móc yêu cầu giữ PREPARED/COMMITTED của V11 vào giao thức V12.
 
 Ngày đối chiếu: 14/11/2026. Đối tượng: bản thiết kế V11 của đề 6, giảng viên được người học xác định là ThS. Lê Ngọc Bảo, PTIT cơ sở TP.HCM.
 

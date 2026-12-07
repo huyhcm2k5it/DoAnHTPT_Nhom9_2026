@@ -5,7 +5,7 @@ using De6.Contracts;
 
 namespace De6.Server.Host;
 
-internal sealed class SqlCoordinatorStore(SqlBookingStore store, ClusterControl control) : Booking.Domain.IBookingStore, IReservationPageStore
+internal sealed class SqlCoordinatorStore(SqlBookingStore store, ClusterControl control) : Booking.Domain.IBookingStore, IReservationPageStore, IDueExpiryStore
 {
     public long GetStableIndex() => control.Snapshot.StableIndex;
 
@@ -32,14 +32,17 @@ internal sealed class SqlCoordinatorStore(SqlBookingStore store, ClusterControl 
         CancellationToken cancellationToken = default) =>
         await store.ReadReservationsPageAsync(owner, expectedIndex, offset, cancellationToken).ConfigureAwait(false);
 
-    public Task<StoreApplyResult> DecideAndApplyAsync(AuthenticatedCommand command, AcceptedAuthority authority,
+    public Task<StoreApplyResult> DecideAndApplyAsync(AuthenticatedCommand command, ServingAuthorityStamp authority,
         long expectedNextIndex, CancellationToken cancellationToken = default) =>
-        store.DecideAndApplyAsync(command.Identity, authority, expectedNextIndex, cancellationToken);
+        store.DecideAndApplyAdmittedAsync(command.Identity, authority, expectedNextIndex, cancellationToken);
 
-    public Task MarkStableAsync(long logIndex, CancellationToken cancellationToken = default)
+    public Task MarkStableAsync(long logIndex, ServingAuthorityStamp authority, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        control.PublishStableIndex(logIndex);
+        control.PublishStableIndex(authority, logIndex);
         return Task.CompletedTask;
     }
+
+    public Task<IReadOnlyList<InternalExpiryCommand>> ReadDueExpiriesAsync(long expectedIndex, DateTime utcNow,
+        CancellationToken cancellationToken = default) => store.ReadDueExpiriesAsync(expectedIndex, utcNow, cancellationToken);
 }

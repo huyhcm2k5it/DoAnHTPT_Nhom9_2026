@@ -51,10 +51,19 @@ public static class Fixtures
 
 public sealed class FakeAuthorityGate : IAuthorityGate
 {
+    private long _generation;
     public bool CanServe { get; set; } = true;
     public long CurrentEpoch { get; set; } = 1;
     public int LeaderId { get; set; } = 1;
-    public void BlockUncertain() => CanServe = false;
+    public ServingAuthorityStamp? CaptureServingAuthority() => CanServe ? new(_generation, CurrentEpoch, LeaderId) : null;
+    public bool IsCurrent(ServingAuthorityStamp authority) =>
+        CanServe && authority == new ServingAuthorityStamp(_generation, CurrentEpoch, LeaderId);
+    public bool TryBlockUncertain(ServingAuthorityStamp authority)
+    {
+        if (!IsCurrent(authority)) return false;
+        BlockUncertain(); return true;
+    }
+    public void BlockUncertain() { CanServe = false; _generation++; }
 }
 
 public sealed class FakeBookingStore : De6.Booking.Domain.IBookingStore, De6.Contracts.IBookingStore
@@ -147,6 +156,13 @@ public sealed class FakeBookingStore : De6.Booking.Domain.IBookingStore, De6.Con
 
     public Task<StoreApplyResult> DecideAndApplyAsync(
         AuthenticatedCommand command,
+        ServingAuthorityStamp authority,
+        long expectedNextIndex,
+        CancellationToken cancellationToken = default) =>
+        DecideAndApplyAsync(command, authority.Authority, expectedNextIndex, cancellationToken);
+
+    public Task<StoreApplyResult> DecideAndApplyAsync(
+        AuthenticatedCommand command,
         AcceptedAuthority authority,
         long expectedNextIndex,
         CancellationToken cancellationToken = default)
@@ -224,6 +240,9 @@ public sealed class FakeBookingStore : De6.Booking.Domain.IBookingStore, De6.Con
         return Task.FromResult(new StoreApplyResult(persisted, false));
     }
 
+    public Task MarkStableAsync(long logIndex, ServingAuthorityStamp authority, CancellationToken cancellationToken = default) =>
+        MarkStableAsync(logIndex, cancellationToken);
+
     public Task MarkStableAsync(long logIndex, CancellationToken cancellationToken = default)
     {
         if (FailMarkStable) throw new IOException("Simulated stable write failure");
@@ -275,7 +294,7 @@ public sealed class FakeBookingStore : De6.Booking.Domain.IBookingStore, De6.Con
     public Task<ReservationsSnapshot> ReadMyReservationsAsync(string owner, long expectedIndex, CancellationToken cancellation = default)
     {
         var list = Reservations.Values.Where(r => r.OwnerId == owner)
-            .Select(r => new ReservationData(r.ReservationId, r.TripId, r.SeatNo, r.OwnerId, r.Status, r.CreatedUtc, r.UpdatedIndex))
+            .Select(r => new ReservationReadRow(r.ReservationId, r.TripId, r.SeatNo, r.OwnerId, r.Status, r.CreatedUtc, r.UpdatedIndex))
             .ToList();
         return Task.FromResult(new ReservationsSnapshot(DatasetId, 1, expectedIndex, list));
     }

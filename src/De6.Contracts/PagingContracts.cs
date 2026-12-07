@@ -13,7 +13,7 @@ public sealed record RecoveryCheckpointPage(Guid RunId, int NodeId, Guid Dataset
     long StartIndex, IReadOnlyList<RecoveryHistoryCheckpoint> Checkpoints);
 public sealed record ReservationsCursor(Guid DatasetId, long Epoch, long AppliedIndex, string OwnerId, int Offset);
 public sealed record ReservationsPage(Guid DatasetId, long Epoch, long AppliedIndex,
-    IReadOnlyList<ReservationData> Reservations, int? NextOffset);
+    IReadOnlyList<ReservationReadRow> Reservations, int? NextOffset);
 
 public static class ReservationsPaging
 {
@@ -28,7 +28,7 @@ public static class ReservationsPaging
         ValidateCursor(cursor, owner, snapshot.DatasetId, snapshot.Epoch, snapshot.AppliedIndex);
         int offset = cursor?.Offset ?? 0;
         var rows = snapshot.Reservations.OrderBy(r => r.ReservationId).Skip(offset).Take(PagingLimits.Reservations + 1)
-            .Select(r => new ReservationData(r.ReservationId, r.TripId, r.SeatNo, r.OwnerId, r.Status, r.CreatedUtc, r.UpdatedIndex)).ToArray();
+            .Select(r => new ReservationReadRow(r.ReservationId, r.TripId, r.SeatNo, r.OwnerId, r.Status, r.CreatedUtc, r.UpdatedIndex)).ToArray();
         return new(snapshot.DatasetId, snapshot.Epoch, snapshot.AppliedIndex, rows.Take(PagingLimits.Reservations).ToArray(),
             rows.Length > PagingLimits.Reservations ? checked(offset + PagingLimits.Reservations) : null);
     }

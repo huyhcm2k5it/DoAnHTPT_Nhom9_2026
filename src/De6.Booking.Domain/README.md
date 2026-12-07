@@ -1,31 +1,11 @@
 # De6.Booking.Domain
 
-## Reservation snapshot handoff
+Phụ trách: Gia Quân, phối hợp Huy và Đức An.
 
-`GetMyReservationsAsync` returns `StableReservationsSnapshot` with DatasetId, Epoch,
-AppliedIndex and Reservations. The domain store adapter must implement
-`ReadReservationsSnapshotAsync(ownerId, expectedIndex)` using one transaction for rows
-and metadata, rejecting an index mismatch. The coordinator checks that metadata against
-its dataset, epoch and StableIndex before publishing the response.
+CommandCoordinator tuần tự hóa mutation và đọc Stable. Stamp Generation/Epoch/LeaderId được chụp khi enqueue, kiểm lại tại admission/publish; tác vụ cũ không phá Maintenance sau recovery cùng epoch. Lượt quét expiry cũng lấy cùng mutex để không tranh snapshot lease với lệnh ghi.
 
-The Host adapter maps SQL seat and reservation snapshots under the same transaction
-and authority lease used to check the index. Request lookup uses the stable SQL
-prefix. The coordinator publishes the result from the committed event after a
-matching backup receipt and advances the Control's in-memory StableIndex.
+ExpiringBookingDecisionEngine quyết định thuần trên state và UTC được SQL cấp sau khóa/đọc. HOLD mới giữ60giây; CONFIRM tại/beyond deadline không phát vé; EXPIRE nội bộ dùng identity đã lưu. Public Submit và public codec chỉ nhận HOLD/CONFIRM/CANCEL. Early/obsolete expiry không tạo event/result. Domain không tự cấp quyền Primary hoặc trừ tiền.
 
-The sender now rejects a mismatching AuthorityEpoch before choosing a receipt, so
-a stale receipt from one backup cannot hide a valid receipt from another backup.
+Các regression nằm trong Domain.UnitTests (có fake I/O/clock và Control thật); chúng không thay SQL/TLS/LAN acceptance.
 
-Owner: Gia Quân.
-
-`BookingDecisionEngine`, `CommandIdentityValidator` and `CommandCoordinator` implement the week 1 in-memory domain path. The coordinator serializes mutations, blocks uncertain local commits, checks replica receipts and StableIndex before FINAL, and gates `GetSeats`/`GetResult`. Unit tests use fake storage, authority and replication. SQL transaction atomicity, real gate/replica wiring and three-node acceptance still depend on the other modules. V12 sections 6-10, 16; T02-T12, T29, T32.
-
-Specification: [V12](../../docs/De6_Thiet_Ke_Trien_Khai_V12.md). Team handoff and commands: [repository README](../../README.md).
-
-Definition of done for future implementation: reviewed shared contracts, tests for owned V12 cases, error/uncertainty paths, and reproducible evidence. A successful template build does not satisfy business acceptance.
-
-## Hướng dẫn bắt đầu
-
-Gia Quân thực hiện theo các bước **Q1–Q6** trong [phân công chi tiết](../../docs/team/Phan_Cong_Nhom9.md#3-gia-quân--domaincoordinator-và-hợp-đồng-chung). Mỗi bước nêu file/API cần cài, cách tự kiểm và phần giao cho bạn khác. Các tên file bổ sung trong hướng dẫn là file cần tạo, không phải implementation đã có.
-
-Đọc phần cổng ghép và luồng HOLD trong tài liệu đó để phối hợp fixture và hiểu các trạng thái LocalApplied/Stable/FINAL. Cả bốn người đều code, test và hoàn thiện phần lý thuyết riêng.
+Thiết kế: [V13](../../docs/De6_Thiet_Ke_Trien_Khai_V13.md). Vận hành: [Recovery V13](../../docs/operations/RECOVERY_V13.md). Bằng chứng/giới hạn: [kiểm chứng](../../docs/testing/V13_VERIFICATION.md).

@@ -45,6 +45,8 @@ public sealed class LanDashboardControl : UserControl
         for (int i = 1; i <= 3; i++) nodes.Rows.Add("S" + i, "—", "CHƯA KẾT NỐI", "—", "—", "—");
         foreach (string key in new[] { "#", "Bước", "Kết quả cần thấy", "Trạng thái" }) steps.Columns.Add(key, key);
         steps.Columns[0].FillWeight = 10; steps.Columns[1].FillWeight = 90; steps.Columns[2].FillWeight = 100; steps.Columns[3].FillWeight = 25;
+        steps.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+        steps.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
         cases.Items.AddRange(DemoScenario.CaseIds.Select(c => (object)(c + " · " + DemoScenario.Names[c])).ToArray()); cases.SelectedIndex = 0;
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = false, Padding = new(0, 10, 0, 0) }; actions.Controls.AddRange([cases, prepare, next, stop, accounts, client, report, resume]);
         layout.Controls.Add(title); layout.Controls.Add(addresses); layout.Controls.Add(connection); layout.Controls.Add(status); layout.Controls.Add(nodes); layout.Controls.Add(actions); layout.Controls.Add(steps); layout.Controls.Add(log); Controls.Add(layout);
@@ -248,7 +250,7 @@ public sealed class LanDashboardControl : UserControl
         {
             var hooks = await environment.Rpc.Admin(2, new { type = "ADMIN_DEMO_STATUS", runId = scenario.RunId });
             return hooks.GetProperty("rules").EnumerateArray().Any(r => r.GetProperty("rule").GetProperty("point").GetString() == "AfterRecoveryStage" && r.GetProperty("hits").GetInt64() > 0);
-        }, "LAN recovery paused");
+        }, "LAN recovery paused", seconds: 60);
         Check(busy && stop.Enabled, "LAN cancel remains enabled during recovery"); Render(); await Poll(); Capture("02-recovery-running");
         await Shutdown(); await action; Render(); Capture("03-cancelled-stopped");
         Check(scenario.Verdict == "BLOCKED" && !environment.IsRunning, "LAN cancellation never reports PASS");

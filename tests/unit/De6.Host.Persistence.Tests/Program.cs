@@ -11,6 +11,7 @@ if (root is null) throw new InvalidOperationException("Run this harness inside t
 var suite = new HostCases(root.FullName);
 await suite.Run();
 await CompositionCases.Run(suite);
+await StartupProbePolicyCases.Run(suite);
 if (args.SequenceEqual(new[] { "--sql" })) await SqlProbeCases.Run(suite);
 else if (args.Length != 0) throw new ArgumentException("Usage: De6.Host.Persistence.Tests [--sql]");
 Console.WriteLine($"Host/persistence failures: {suite.Failures}");
@@ -25,7 +26,7 @@ internal sealed class HostCases(string root)
         var config = JsonNode.Parse(File.ReadAllText(Path.Combine(root,"tests/fixtures/config/s1.json")))!.AsObject();
         config.Remove("sql");
         if (database is not null)
-            config["sql"] = new JsonObject { ["server"] = Environment.GetEnvironmentVariable("DE6_TEST_SQL_SERVER") ?? "lpc:.\\SQLEXPRESS", ["database"] = database, ["connectTimeoutSeconds"] = 2 };
+            config["sql"] = new JsonObject { ["server"] = Environment.GetEnvironmentVariable("DE6_TEST_SQL_SERVER") ?? "lpc:.\\SQLEXPRESS", ["database"] = database, ["connectTimeoutSeconds"] = 15 };
         return config;
     }
     internal async Task Run()
@@ -75,12 +76,14 @@ internal sealed class HostCases(string root)
         await Check("unavailable SQL exits closed", async () =>
         {
             var config=Configuration(); config["sql"]!["server"]="lpc:.\\De6MissingInstance";
+            config["sql"]!["connectTimeoutSeconds"]=2;
             var result=await Host(config,"--check-sql");
             Require(result.Exit==1 && result.Output.Contains("Role=RECOVERING ServingEnabled=false"),result.ToString());
         });
         await Check("normal startup probes configured SQL before waiting", async () =>
         {
             var config=Configuration(); config["sql"]!["server"]="lpc:.\\De6MissingInstance";
+            config["sql"]!["connectTimeoutSeconds"]=2;
             var result=await Host(config);
             Require(result.Exit==1 && result.Output.Contains("ServingEnabled=false"),result.ToString());
         });
@@ -100,9 +103,9 @@ internal sealed class HostCases(string root)
         if(mode is not null) start.ArgumentList.Add(mode);
         using var process=Process.Start(start) ?? throw new InvalidOperationException("Could not start Host.");
         var output=process.StandardOutput.ReadToEndAsync(); var error=process.StandardError.ReadToEndAsync();
-        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(75));
         try { await process.WaitForExitAsync(deadline.Token); }
-        catch(OperationCanceledException) { process.Kill(entireProcessTree:true); throw new Exception("Host did not exit within 20 seconds."); }
+        catch(OperationCanceledException) { process.Kill(entireProcessTree:true); throw new Exception("Host did not exit within 75 seconds."); }
         return new(process.ExitCode,await output,await error);
     }
     internal static void Require(bool condition,string message) { if(!condition) throw new Exception(message); }
@@ -123,7 +126,7 @@ internal static class CompositionCases
             var options=SqlPersistenceComposition.CreateStoreOptions(ConfigurationFile.ReadServer(file.Path));
             var sql=new SqlConnectionStringBuilder(options.ConnectionString);
             HostCases.Require(sql.DataSource==(Environment.GetEnvironmentVariable("DE6_TEST_SQL_SERVER") ?? "lpc:.\\SQLEXPRESS") && sql.InitialCatalog=="De6_S2" &&
-                sql.IntegratedSecurity && sql.UserID=="" && sql.Password=="" && !sql.PersistSecurityInfo && sql.ConnectTimeout==2,
+                sql.IntegratedSecurity && sql.UserID=="" && sql.Password=="" && !sql.PersistSecurityInfo && sql.ConnectTimeout==15,
                 "Composition lost local identity/authentication settings.");
             return Task.CompletedTask;
         });

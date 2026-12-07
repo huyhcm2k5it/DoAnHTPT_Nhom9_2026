@@ -1,7 +1,7 @@
 # K6 — UI WinForms và demo ba quầy (Văn Khoa)
 
 Trạng thái: **mã đã viết, bằng chứng chạy trên máy nhóm CHƯA CÓ.** Bảng record cuối trang để trống cho đến khi chạy thật.
-Mọi lần chạy bằng `--demo` dùng **cụm giả lập (FAKE)**, không chứng minh FINAL bền vững, nhân bản hay chịu lỗi (V12 mục 20); không ghi PASS cho T01–T36 từ các lần chạy này.
+Mọi lần chạy bằng `--demo` dùng **cụm giả lập (FAKE)**, không chứng minh FINAL bền vững, nhân bản hay chịu lỗi (V13 mục 20); không ghi PASS cho T01–T36 từ các lần chạy này.
 
 ## Phạm vi đã làm
 

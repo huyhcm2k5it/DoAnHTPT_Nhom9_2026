@@ -14,6 +14,9 @@ string Option(string name, string fallback)
 var repo = Path.GetFullPath(Option("--repository", Directory.GetCurrentDirectory()));
 if (!File.Exists(Path.Combine(repo, "DoAnHTPT_Nhom9_2026.sln"))) throw new ArgumentException("Repository solution not found: " + repo);
 var root = Path.GetFullPath(Option("--evidence", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Phân tán", "LocalDemo")));
+if (args.Contains("--hold-failover") && args.Contains("--booking-races")) { Console.Error.WriteLine("Choose one regression mode per run."); return 2; }
+if (args.Contains("--hold-failover")) return await LiveHoldFailoverCase.RunRepository(repo, root);
+if (args.Contains("--booking-races")) return await LiveBookingRacesCase.RunRepository(repo, root);
 int pauseIndex = Array.IndexOf(args, "--pause-seconds");
 int longPause = pauseIndex >= 0 && pauseIndex + 1 < args.Length ? int.Parse(args[pauseIndex + 1]) : 65;
 if (longPause < 2 || longPause > 180) throw new ArgumentOutOfRangeException(nameof(longPause));
@@ -42,12 +45,25 @@ async Task Complete(DemoScenario scenario)
 async Task Paused(DemoEnvironment environment, DemoScenario scenario, int seconds)
 {
     await scenario.Advance(true); await scenario.Advance(); var request = scenario.RequestId;
+    var beforePause = await environment.Rpc.Agent(3, new { type = "SQL" });
+    string originalResultBytes = beforePause.GetProperty("results").EnumerateArray()
+        .Single(r => r.GetProperty("RequestId").GetGuid() == request).GetProperty("ResultPayloadBytes").GetString()!;
     Console.WriteLine("PAUSE " + seconds + " seconds; original RequestId " + request);
     await Task.Delay(TimeSpan.FromSeconds(seconds)); await Complete(scenario);
     Assert(scenario.RequestId == request, "Pause keeps original RequestId");
     Assert(File.Exists(Path.Combine(scenario.Folder, "original-mutation-unknown.json")), "Timed-out transport is recorded UNKNOWN");
     var sql = await environment.Rpc.Agent(3, new { type = "SQL" });
-    Assert(sql.GetProperty("events").GetArrayLength() == 1 && sql.GetProperty("results").GetArrayLength() == 1, "Pause/recovery did not create duplicate event or result");
+    var events = sql.GetProperty("events").EnumerateArray().ToArray();
+    var durableResults = sql.GetProperty("results").EnumerateArray().ToArray();
+    Assert(events.Count(e => e.GetProperty("RequestId").GetGuid() == request) == 1 &&
+        durableResults.Count(e => e.GetProperty("RequestId").GetGuid() == request) == 1,
+        "Pause/recovery did not duplicate the original HOLD event or result");
+    // A 65-second pause exceeds the V13 hold lifetime. A later internal EXPIRE is
+    // legitimate new work, never a duplicate HOLD; validate its stored identity.
+    DemoEvidence.RequireSingleHoldWithOptionalExpiry(sql, environment.Profile.DatasetId, request);
+    Assert(durableResults.Single(r => r.GetProperty("RequestId").GetGuid() == request)
+        .GetProperty("ResultPayloadBytes").GetString() == originalResultBytes,
+        "Original HOLD result bytes remain unchanged even after expiry");
 }
 async Task<Task> PauseSecondRecovery(DemoEnvironment environment, DemoScenario scenario)
 {

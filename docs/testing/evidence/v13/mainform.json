@@ -1,0 +1,201 @@
+{
+  "mode": "REAL_MAINFORM_LOCAL_SQL_TLS",
+  "verdict": "PASS",
+  "startedUtc": "2026-12-07T02:22:43.6401354Z",
+  "endedUtc": "2026-12-07T02:24:28.4384365Z",
+  "samePhysicalMachine": true,
+  "sameSqlInstance": true,
+  "simulatedCluster": false,
+  "simulatedFaults": false,
+  "uiFinished": true,
+  "processesStopped": true,
+  "checks": [
+    {
+      "name": "Current Release dependency exists: De6.Demo.Agent",
+      "passed": true
+    },
+    {
+      "name": "Current Release dependency exists: De6.Server.Host",
+      "passed": true
+    },
+    {
+      "name": "Current Release dependency exists: De6.Demo.Worker",
+      "passed": true
+    },
+    {
+      "name": "Fixture contains only generated local databases/endpoints",
+      "passed": true
+    },
+    {
+      "name": "Real TLS SDK authenticated A and selected S3 PrimaryReady",
+      "passed": true
+    },
+    {
+      "name": "Actual production MainForm is loaded, without simulated demo controls",
+      "passed": true
+    },
+    {
+      "name": "Initial GUI shows Available and HOLD enabled",
+      "passed": true
+    },
+    {
+      "name": "Initial authoritative board has ten available seats",
+      "passed": true
+    },
+    {
+      "name": "All four action buttons remain fully visible at window width 1000",
+      "passed": true
+    },
+    {
+      "name": "All four action buttons remain fully visible at window width 1136",
+      "passed": true
+    },
+    {
+      "name": "Actual button is enabled before OK_HELD",
+      "passed": true
+    },
+    {
+      "name": "GUI command reaches FINAL and correct button state: OK_HELD",
+      "passed": true
+    },
+    {
+      "name": "UI LastResult marks expected success: OK_HELD",
+      "passed": true
+    },
+    {
+      "name": "Actual button is enabled before OK_CANCELLED",
+      "passed": true
+    },
+    {
+      "name": "GUI command reaches FINAL and correct button state: OK_CANCELLED",
+      "passed": true
+    },
+    {
+      "name": "UI LastResult marks expected success: OK_CANCELLED",
+      "passed": true
+    },
+    {
+      "name": "Actual button is enabled before OK_HELD",
+      "passed": true
+    },
+    {
+      "name": "GUI command reaches FINAL and correct button state: OK_HELD",
+      "passed": true
+    },
+    {
+      "name": "UI LastResult marks expected success: OK_HELD",
+      "passed": true
+    },
+    {
+      "name": "Actual button is enabled before OK_SOLD",
+      "passed": true
+    },
+    {
+      "name": "GUI command reaches FINAL and correct button state: OK_SOLD",
+      "passed": true
+    },
+    {
+      "name": "UI LastResult marks expected success: OK_SOLD",
+      "passed": true
+    },
+    {
+      "name": "Real reservation ListView shows two reservations and no pending command",
+      "passed": true
+    },
+    {
+      "name": "Own reservations contain one cancelled hold and one confirmed ticket reservation",
+      "passed": true
+    },
+    {
+      "name": "SDK persisted four distinct resolved command results",
+      "passed": true
+    },
+    {
+      "name": "CONFIRM raw FINAL contains a non-empty TicketId",
+      "passed": true
+    },
+    {
+      "name": "Actual MainForm shows the full issued TicketId and enables copy",
+      "passed": true
+    },
+    {
+      "name": "All three fixture SQL replicas have four events and one ticket",
+      "passed": true
+    },
+    {
+      "name": "SQL oracle matches history on synthetic S1",
+      "passed": true
+    },
+    {
+      "name": "Exactly four RequestResults on synthetic node",
+      "passed": true
+    },
+    {
+      "name": "SQL ticket equals the CONFIRM result and belongs to synthetic A",
+      "passed": true
+    },
+    {
+      "name": "SQL oracle matches history on synthetic S2",
+      "passed": true
+    },
+    {
+      "name": "Exactly four RequestResults on synthetic node",
+      "passed": true
+    },
+    {
+      "name": "SQL ticket equals the CONFIRM result and belongs to synthetic A",
+      "passed": true
+    },
+    {
+      "name": "SQL oracle matches history on synthetic S3",
+      "passed": true
+    },
+    {
+      "name": "Exactly four RequestResults on synthetic node",
+      "passed": true
+    },
+    {
+      "name": "SQL ticket equals the CONFIRM result and belongs to synthetic A",
+      "passed": true
+    },
+    {
+      "name": "Three SQL replicas share the same hash and business digest",
+      "passed": true
+    },
+    {
+      "name": "A fresh client/MainForm restores the same TicketId from the authoritative server",
+      "passed": true
+    },
+    {
+      "name": "Actual HOLD button creates a persisted 60-second hold on seat two",
+      "passed": true
+    },
+    {
+      "name": "Read model returns exactly CreatedUtc plus sixty seconds",
+      "passed": true
+    },
+    {
+      "name": "MainForm controller exposes the server-based countdown",
+      "passed": true
+    },
+    {
+      "name": "After sixty seconds the real Host worker replicates expiry and the GUI returns seat two to available",
+      "passed": true
+    },
+    {
+      "name": "Automatic expiry preserves the sold ticket on seat one",
+      "passed": true
+    },
+    {
+      "name": "All three SQL replicas retain the issued ticket and the one replicated expiry event",
+      "passed": true
+    }
+  ],
+  "coverage": "Actual MainForm Load, HOLD/CANCEL/CONFIRM button handlers, visible full TicketId, fresh client retrieval, and real 60-second expiry via three Host/SQL replicas; generated account A; no LoginForm typing, no real payment, no physical LAN certification.",
+  "screenshots": [
+    "04-sold.png",
+    "05-ticket-after-client-restart.png",
+    "06-countdown-60s.png",
+    "07-expired-by-server.png"
+  ]
+}

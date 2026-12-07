@@ -15,6 +15,16 @@ public static class BookingCanonical
             throw new ArgumentException("Invalid command");
         if (command.Action == BookingAction.Hold ? command.ReservationId != null : command.ReservationId is null || command.ReservationId == Guid.Empty)
             throw new ArgumentException("ReservationId must match action");
+        if (command.Action == BookingAction.Expire)
+        {
+            if (command.ExpectedExpiresAtUtc is not { Kind: DateTimeKind.Utc } expiry)
+                throw new ArgumentException("Internal expiry requires the persisted UTC deadline");
+            var system = string.Join('|', "v2", datasetId.ToString("N"), "SYSTEM", owner, "EXPIRE", "1",
+                command.SeatNo.ToString(CultureInfo.InvariantCulture), command.ReservationId!.Value.ToString("N"),
+                expiry.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture));
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(system)));
+        }
+        if (command.ExpectedExpiresAtUtc is not null) throw new ArgumentException("Public command cannot set an expiry deadline");
         var reservation = command.ReservationId?.ToString("N") ?? "-";
         var raw = string.Join('|', "v1", datasetId.ToString("N"), owner,
             command.Action.ToString().ToUpperInvariant(), "1", command.SeatNo.ToString(CultureInfo.InvariantCulture), reservation);

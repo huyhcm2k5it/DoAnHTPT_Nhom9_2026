@@ -1,6 +1,6 @@
-# Mẫu record kiểm thử V12
+# Mẫu record kiểm thử V13
 
-Sao chép mẫu này cho mỗi lần chạy thực và liên kết từ [TEST_MATRIX](TEST_MATRIX.md). Không dùng kết quả mô hình hữu hạn hoặc smoke của bộ khung để ghi PASS cho test C#/SQL đa máy. Nguồn oracle là [V12 mục 20](../De6_Thiet_Ke_Trien_Khai_V12.md).
+Sao chép mẫu này cho mỗi lần chạy thực và liên kết từ [TEST_MATRIX](TEST_MATRIX.md). Không dùng kết quả mô hình hữu hạn hoặc smoke của bộ khung để ghi PASS cho test C#/SQL đa máy. Nguồn oracle là [V13 mục 20](../De6_Thiet_Ke_Trien_Khai_V13.md).
 
 ## 1. Định danh lần chạy
 
@@ -43,7 +43,7 @@ Ghi phiên bản SQL Server 2022, fully durable setting, OS, cấu hình TLS/pee
 | --- | --- | --- | --- | --- | --- | --- |
 | … | … | … | … | … | … | … |
 
-| Kiểm tra bắt buộc của Txx | Giá trị mong đợi theo V12 | Giá trị quan sát/SQL query | Kết luận + bằng chứng |
+| Kiểm tra bắt buộc của Txx | Giá trị mong đợi theo V13 | Giá trị quan sát/SQL query | Kết luận + bằng chứng |
 | --- | --- | --- | --- |
 | … | … | … | … |
 

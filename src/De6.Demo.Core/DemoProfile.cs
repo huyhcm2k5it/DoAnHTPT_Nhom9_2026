@@ -15,6 +15,7 @@ public sealed record DemoProfile(Guid DatasetId, string ProfileId, string Root, 
     string Password, string AdminCertificate, string AdminPin, Dictionary<string, string> Accounts, DemoNode[] Nodes,
     bool EnableFaults = true, string Mode = "LOCAL", int? LocalNodeId = null, string? LanSessionId = null, Guid? AgentDatasetId = null)
 {
+    public const int SqlConnectTimeoutSeconds = 15;
     public string Path => System.IO.Path.Combine(Root, "profile.json");
     public string Dll(string project) => System.IO.Path.Combine(Repository, "src", project, "bin", "Release", "net10.0", project + ".dll");
     public static DemoProfile Load(string path)
@@ -55,7 +56,7 @@ public sealed record DemoProfile(Guid DatasetId, string ProfileId, string Root, 
         }).ToArray();
         foreach (var n in nodes)
         {
-            DemoJson.Save(n.ServerConfig, new ServerOptions(n.Id, dataset, endpoints, $"data/servers/s{n.Id}", new(p.SqlServer, n.Database)));
+            DemoJson.Save(n.ServerConfig, new ServerOptions(n.Id, dataset, endpoints, $"data/servers/s{n.Id}", new(p.SqlServer, n.Database, SqlConnectTimeoutSeconds)));
             DemoJson.Save(n.ClientConfig, new ClientOptions(n.Id, ((char)('A' + n.Id - 1)).ToString(), dataset, endpoints, $"data/clients/c{n.Id}"));
             DemoJson.Save(n.TlsConfig, new
             {
@@ -91,7 +92,7 @@ public sealed record DemoProfile(Guid DatasetId, string ProfileId, string Root, 
         IntegratedSecurity = true,
         Encrypt = true,
         TrustServerCertificate = true,
-        ConnectTimeout = 5,
+        ConnectTimeout = SqlConnectTimeoutSeconds,
         Pooling = false
     }.ConnectionString;
     private static string Certificate(string name, string path, string password, bool server)

@@ -73,9 +73,8 @@ internal static class HostTlsRuntime
         var peers = remote.Select(n => new TlsPeer(n, options, tls.PeerPins[n.NodeId], certificate, progress)).ToArray();
         await using var coordinator = persistence.CreateCoordinator(peers, HasEligibleBackupAsync);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var sqlHealthy = 1;
         var clientDispatcher = new ClientRequestDispatcher(options.DatasetId, options.NodeId, persistence.Control,
-            coordinator, new ClientSessionManager(tls.Accounts), () => Volatile.Read(ref sqlHealthy) == 1,
+            coordinator, new ClientSessionManager(tls.Accounts), () => persistence.Control.StorageHealthy,
             followerLag: () =>
             {
                 var state = persistence.Control.Snapshot;
@@ -105,7 +104,8 @@ internal static class HostTlsRuntime
         var endpoints = new[]
         {
             ListenAsync(clientListener, false, stop.Token), ListenAsync(peerListener, true, stop.Token),
-            MonitorSqlAsync(stop.Token), election.RunAsync(stop.Token), MonitorBackupsAsync(stop.Token)
+            MonitorSqlAsync(stop.Token), election.RunAsync(stop.Token), MonitorBackupsAsync(stop.Token),
+            new HoldExpiryWorker(persistence.Control, coordinator).RunAsync(stop.Token)
         };
         try { await await Task.WhenAny(endpoints).ConfigureAwait(false); }
         finally
@@ -135,11 +135,10 @@ internal static class HostTlsRuntime
                 while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
                 {
                     var snapshot = persistence.Control.Snapshot;
-                    if (snapshot.Role is not (De6.Cluster.Control.ServingRole.PrimaryReady or
-                        De6.Cluster.Control.ServingRole.BackupUnavailable) || snapshot.AcceptedAuthority is not { } authority)
-                        continue;
-                    bool available = await HasEligibleBackupAsync(authority, snapshot.StableIndex, token).ConfigureAwait(false);
-                    persistence.Control.ReportBackupAvailability(authority, snapshot.StableIndex, available);
+                    var stamp = persistence.Control.CapturePrimaryAuthority();
+                    if (stamp is null) continue;
+                    bool available = await HasEligibleBackupAsync(stamp.Value.Authority, snapshot.StableIndex, token).ConfigureAwait(false);
+                    persistence.Control.ReportBackupAvailability(stamp.Value, snapshot.StableIndex, available);
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -228,16 +227,16 @@ internal static class HostTlsRuntime
             {
                 while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
                 {
+                    long generation = persistence.Control.StateGeneration;
                     try
                     {
                         await new SqlStorageHealth().ProbeAsync(sql, token).ConfigureAwait(false);
-                        Volatile.Write(ref sqlHealthy, 1);
+                        persistence.Control.ReportStorageHealth(generation, true);
                     }
                     catch (Exception ex) when (ex is Microsoft.Data.SqlClient.SqlException or InvalidDataException)
                     {
-                        if (Interlocked.Exchange(ref sqlHealthy, 0) == 1)
+                        if (persistence.Control.ReportStorageHealth(generation, false))
                             Console.Error.WriteLine($"S{options.NodeId} SQL health check failed ({ex.GetType().Name}). Serving gate closed.");
-                        persistence.Control.Block("SQL_HEALTH_CHECK_FAILED");
                     }
                 }
             }

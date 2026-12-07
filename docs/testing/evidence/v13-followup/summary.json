@@ -1,0 +1,422 @@
+{
+  "recordedUtc": "2026-12-07T07:53:12.377515+00:00",
+  "baseCommit": "c0d3799acce36ca6826825b5dd8b5475adb76a45",
+  "topology": {
+    "physicalMachines": 1,
+    "sqlInstances": 1,
+    "physicalLanCertified": false
+  },
+  "coreBeforeDashboardFixes": [
+    {
+      "name": "Build-Release",
+      "exitCode": 0,
+      "seconds": 38.6
+    },
+    {
+      "name": "De6.Template.SmokeTests",
+      "exitCode": 0,
+      "seconds": 6.1
+    },
+    {
+      "name": "De6.Client.K6.Tests",
+      "exitCode": 0,
+      "seconds": 9.3
+    },
+    {
+      "name": "De6.Client.Sdk.K3.Tests",
+      "exitCode": 0,
+      "seconds": 4.1
+    },
+    {
+      "name": "De6.Client.Sdk.K4.Tests",
+      "exitCode": 0,
+      "seconds": 4
+    },
+    {
+      "name": "De6.Client.Sdk.K5.Tests",
+      "exitCode": 0,
+      "seconds": 4.1
+    },
+    {
+      "name": "De6.Cluster.Control.Tests",
+      "exitCode": 0,
+      "seconds": 6.1
+    },
+    {
+      "name": "De6.Demo.Tests",
+      "exitCode": 0,
+      "seconds": 5.1
+    },
+    {
+      "name": "De6.Domain.UnitTests",
+      "exitCode": 0,
+      "seconds": 31.3
+    },
+    {
+      "name": "De6.Host.Persistence.Tests",
+      "exitCode": 0,
+      "seconds": 8.1
+    },
+    {
+      "name": "De6.Persistence.Contracts.Tests",
+      "exitCode": 0,
+      "seconds": 3.1
+    },
+    {
+      "name": "De6.Transport.Tcp.K2.Tests",
+      "exitCode": 0,
+      "seconds": 9.1
+    },
+    {
+      "name": "De6.Transport.Tcp.Tests",
+      "exitCode": 0,
+      "seconds": 2
+    },
+    {
+      "name": "Host-SQL-probes",
+      "exitCode": 0,
+      "seconds": 20.2
+    },
+    {
+      "name": "Full-SQL-integration",
+      "exitCode": 0,
+      "seconds": 176.6
+    },
+    {
+      "name": "SQL-expiry-races",
+      "exitCode": 0,
+      "seconds": 19.2
+    }
+  ],
+  "finalAffectedChecks": [
+    {
+      "name": "Demo-safeguards-80",
+      "exitCode": 0,
+      "seconds": 4.1
+    },
+    {
+      "name": "Live-booking-races-and-sellout",
+      "exitCode": 0,
+      "seconds": 35.3
+    },
+    {
+      "name": "Live-HOLD-primary-failover",
+      "exitCode": 0,
+      "seconds": 77.6
+    },
+    {
+      "name": "Recovery-four-final",
+      "exitCode": 0,
+      "seconds": 168.3
+    },
+    {
+      "name": "MainForm-final",
+      "exitCode": 0,
+      "seconds": 90.7
+    },
+    {
+      "name": "Agent-cleanup-T29-final",
+      "exitCode": 0,
+      "seconds": 29.4
+    }
+  ],
+  "dashboardLocal": {
+    "verdict": "PASS",
+    "checks": [
+      "No step can run before a profile exists",
+      "Steps and action are bound to the actual scenario",
+      "PASS only after all real T10 assertions and final SQL comparison",
+      "Report and stop remain available at completion",
+      "Stop remains enabled during an active recovery",
+      "Stop cancels the active recovery and cleans up within ten seconds",
+      "Cancelled UI scenario is BLOCKED, not PASS",
+      "Cancelled UI retains pending recovery request"
+    ]
+  },
+  "dashboardLan": {
+    "verdict": "PASS",
+    "checks": [
+      "Three remote agents connected before preparing SQL",
+      "T17 reads remote worker evidence and completes final SQL audits",
+      "LAN cancel remains enabled during recovery",
+      "LAN cancellation never reports PASS",
+      "Original recovery checkpoint is retained",
+      "Owned remote processes stopped S1",
+      "Owned remote processes stopped S2",
+      "Owned remote processes stopped S3"
+    ]
+  },
+  "monitorAndHoldFailover": {
+    "verdict": "PASS",
+    "checks": [
+      "Three isolated agents use distinct loopback IPs and local fixture SQL; physical LAN is not certified",
+      "Monitor reads actual READY roles, SQL health and authority over TLS",
+      "Monitor has no prepare/scenario authority",
+      "Unreachable Host keeps old indices explicitly labelled stale",
+      "Monitor disconnect leaves owned Host S2 alive",
+      "Monitor disconnect leaves owned Host S3 alive",
+      "Live HOLD is FINAL before crash, seat 1",
+      "Live HOLD is FINAL before crash, seat 2",
+      "Old primary S3 process is actually stopped before promotion",
+      "Promotion keeps original deadline and expiry identity for seat 1",
+      "Promotion keeps original deadline and expiry identity for seat 2",
+      "Promotion completed while original HOLD is still valid",
+      "New primary confirms before original deadline; retry returns the same ticket",
+      "Exactly one persisted expiry event on replica S1",
+      "HOLD result bytes remain unchanged after expiry on replica S1",
+      "Exactly one persisted expiry event on replica S2",
+      "HOLD result bytes remain unchanged after expiry on replica S2",
+      "Exactly one persisted expiry event on replica S3",
+      "HOLD result bytes remain unchanged after expiry on replica S3",
+      "Live failover preserves deadlines, one sold ticket, one expiry and identical SQL hash/digest across three replicas",
+      "Actual LAN Dashboard completed T17, polling and cancellation through three agents"
+    ],
+    "monitorProfileInjectedIntoControl": true
+  },
+  "bookingRacesAndSellout": {
+    "verdict": "PASS",
+    "samePhysicalMachine": true,
+    "sameSqlInstance": true,
+    "sold": false,
+    "checks": [
+      "All three concurrent callers receive authoritative FINAL results",
+      "Three TLS callers race one seat: exactly one hold and two SEAT_BUSY results",
+      "Concurrent winner retries the same request and retains the original reservation",
+      "An authenticated losing owner cannot confirm the winning reservation",
+      "The winning owner can release its own held seat",
+      "A new owner can acquire the released seat with a new reservation",
+      "Concurrent CONFIRM/CANCEL has exactly one terminal transition and a consistent losing result",
+      "Replica seat matches the one terminal outcome S1",
+      "Replica seat matches the one terminal outcome S2",
+      "Replica seat matches the one terminal outcome S3",
+      "Sell-out holds an available seat 1",
+      "Sell-out issues a final ticket for seat 1",
+      "Sell-out holds an available seat 2",
+      "Sell-out issues a final ticket for seat 2",
+      "Sell-out holds an available seat 3",
+      "Sell-out issues a final ticket for seat 3",
+      "Sell-out holds an available seat 4",
+      "Sell-out issues a final ticket for seat 4",
+      "Sell-out holds an available seat 5",
+      "Sell-out issues a final ticket for seat 5",
+      "Sell-out holds an available seat 6",
+      "Sell-out issues a final ticket for seat 6",
+      "Sell-out holds an available seat 7",
+      "Sell-out issues a final ticket for seat 7",
+      "Sell-out holds an available seat 8",
+      "Sell-out issues a final ticket for seat 8",
+      "Sell-out holds an available seat 9",
+      "Sell-out issues a final ticket for seat 9",
+      "Sell-out holds an available seat 10",
+      "Sell-out issues a final ticket for seat 10",
+      "A further request cannot sell a previously sold seat",
+      "All three SQL replicas contain exactly ten sold seats and ten distinct tickets after sell-out"
+    ]
+  },
+  "liveHoldFailover": {
+    "verdict": "PASS",
+    "samePhysicalMachine": true,
+    "sameSqlInstance": true,
+    "checks": [
+      "Live HOLD is FINAL before crash, seat 1",
+      "Live HOLD is FINAL before crash, seat 2",
+      "Old primary S3 process is actually stopped before promotion",
+      "Promotion keeps original deadline and expiry identity for seat 1",
+      "Promotion keeps original deadline and expiry identity for seat 2",
+      "Promotion completed while original HOLD is still valid",
+      "New primary confirms before original deadline; retry returns the same ticket",
+      "Exactly one persisted expiry event on replica S1",
+      "HOLD result bytes remain unchanged after expiry on replica S1",
+      "Exactly one persisted expiry event on replica S2",
+      "HOLD result bytes remain unchanged after expiry on replica S2",
+      "Exactly one persisted expiry event on replica S3",
+      "HOLD result bytes remain unchanged after expiry on replica S3",
+      "Live failover preserves deadlines, one sold ticket, one expiry and identical SQL hash/digest across three replicas"
+    ]
+  },
+  "mainform": {
+    "verdict": "PASS",
+    "assertions": 45
+  },
+  "recoveryFour": {
+    "results": [
+      {
+        "name": "T29 pause exceeds original transport deadline",
+        "verdict": "PASS"
+      },
+      {
+        "name": "T10 timeout does not enqueue a new identity",
+        "verdict": "PASS"
+      },
+      {
+        "name": "Resume exact second Rejoin after first completed",
+        "verdict": "PASS"
+      },
+      {
+        "name": "Cancel recovery process and stop owned cluster",
+        "verdict": "PASS"
+      }
+    ]
+  },
+  "allTenScenarioLogic": {
+    "results": [
+      {
+        "caseId": "T11",
+        "verdict": "PASS",
+        "nextStep": 4
+      },
+      {
+        "caseId": "T17",
+        "verdict": "PASS",
+        "nextStep": 5
+      },
+      {
+        "caseId": "T16",
+        "verdict": "PASS",
+        "nextStep": 6
+      },
+      {
+        "caseId": "T29",
+        "verdict": "PASS",
+        "nextStep": 5
+      },
+      {
+        "caseId": "T10",
+        "verdict": "PASS",
+        "nextStep": 5
+      },
+      {
+        "caseId": "T22",
+        "verdict": "PASS",
+        "nextStep": 5
+      },
+      {
+        "caseId": "T08",
+        "verdict": "PASS",
+        "nextStep": 4
+      },
+      {
+        "caseId": "T18",
+        "verdict": "PASS",
+        "nextStep": 6
+      },
+      {
+        "caseId": "T20",
+        "verdict": "PASS",
+        "nextStep": 5
+      },
+      {
+        "caseId": "T07",
+        "verdict": "PASS",
+        "nextStep": 3
+      }
+    ],
+    "originalHarnessExitCode": -532462766,
+    "originalHarnessCleanupFailed": true,
+    "note": "All ten scenario reports PASS; original harness failed afterward opening a historical/reused PID. Preserved as a harness failure, not relabelled exit0."
+  },
+  "cleanupRegressionAfterFix": {
+    "selectedCase": "T29",
+    "lastCaseStopVerified": true,
+    "checks": 26,
+    "results": [
+      {
+        "caseId": "T29",
+        "verdict": "PASS"
+      }
+    ]
+  },
+  "production": {
+    "capturedUtc": "2026-12-07T07:52:31.8966628Z",
+    "mode": "SELECT_ONLY",
+    "s1Unchanged": true,
+    "changedFields": [],
+    "schemaVersion": 2,
+    "remainingFixtureProcesses": 0,
+    "fixturePids": []
+  },
+  "priorAttempts": [
+    {
+      "attempt": "dashboard-local-a",
+      "verdict": "BLOCKED",
+      "reason": "Final read-only status TLS handshake exceeded its two-second request deadline."
+    },
+    {
+      "attempt": "dashboard-local-b",
+      "verdict": "BLOCKED",
+      "reason": "UI smoke waited only20s for two sequential recoveries; failure cleanup could leave an in-flight action behind a dialog. Helper was stopped after PID/start/path verification; all fixture Hosts/Agents had exited."
+    },
+    {
+      "attempt": "booking-races-first",
+      "verdict": "FAIL_HELPER",
+      "reason": "Helper used JsonElement.GetGuid on canonical32-hex N result; fixed parser to accept the protocol GUID, without changing wire bytes."
+    }
+  ],
+  "limits": [
+    "Not a physical three-laptop/Wi-Fi/fencing test",
+    "Existing LAN schema/configuration/TLS were not changed",
+    "Monitor fixture profile injected for read-only Poll/Shutdown checks; existing-cluster Connect was not invoked",
+    "Dashboard selectors still contain ten scenarios; extra CLI regressions are separate",
+    "Known LOGIN/idle/frame/secret-profile/SQL-DLL-binding hardening remains design15.3"
+  ],
+  "logSha256": {
+    "Agent-10-scenarios-c.err.log": "707c7c1b44336a4dc4548ad9d669803afc7701ea3f013a3a15817566eb2467c2",
+    "Agent-10-scenarios-c.out.log": "f1b300ce2846c879c3ebafcd1e6036dee0db20faa15eecba5ad0444d677231de",
+    "Agent-cleanup-T29-final-r2.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Agent-cleanup-T29-final-r2.out.log": "fd1c4b2b9489e72b781bd0cded82bc85e76e6245f4aab696e3e85953dc99f564",
+    "Build-Release.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Build-Release.out.log": "650699b32a872126fca2b4d67e6a7f5f9ee3ab4b8226cab21138fa43cadab4de",
+    "Dashboard-lan-c.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Dashboard-lan-c.out.log": "17cc8ef369b58be1dd4e83a830120bd16f6b4dea80abcc763ad3a5b31f2305fe",
+    "Dashboard-local-a.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Dashboard-local-a.out.log": "9430e8639dcc13789d884d0e7a29179749e677da7d1424fead9da57babf7b7e6",
+    "Dashboard-local-b.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Dashboard-local-b.out.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Dashboard-local-c.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Dashboard-local-c.out.log": "8b214f9bcb6839c2bd4805a454326cc1cf7a34f61972fc0ccde143496962662b",
+    "De6_Client_K6_Tests.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "De6_Client_K6_Tests.out.log": "958cf6902ed59acbb68495d67db9669114d5c1c47887bb7bdf9d61543790f47c",
+    "De6_Client_Sdk_K3_Tests.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "De6_Client_Sdk_K3_Tests.out.log": "051781408a1ed00da9cb493fa6e003f0fc567ca3e2bee6e28bb9d5cf58245773",
+    "De6_Client_Sdk_K4_Tests.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "De6_Client_Sdk_K4_Tests.out.log": "c756a45f8b897a5a6dd5f2a4edb29d07bbd5e1d922c2d9f0ab7941aca0218a5e",
+    "De6_Client_Sdk_K5_Tests.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "De6_Client_Sdk_K5_Tests.out.log": "7e6bda824e7afef98a93d9adf8aacedb9c00fd18d367494bb5c343aa5c69ffb3",
+    "De6_Cluster_Control_Tests.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "De6_Cluster_Control_Tests.out.log": "03c5959c1bf5982a16cff172ca4cdb091d7f2f03329d54e8d4e5a948e9bd49f7",
+    "De6_Demo_Tests.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "De6_Demo_Tests.out.log": "75ba417a2febbca5263341261658d396ddef1b33ee3230012591b0ca98bec3fe",
+    "De6_Domain_UnitTests.err.log": "4699c8569f0b815e8ae0fde0218c320b527b3ef49b82e70a3bd541e310080de6",
+    "De6_Domain_UnitTests.out.log": "02076d835e851ee256c7d55133da1059a337d90e80a98ecdb57dc65e2eb9a58a",
+    "De6_Host_Persistence_Tests.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "De6_Host_Persistence_Tests.out.log": "ed4afb7edeea23e7a125683e71a1f0a2ed15c22b50b9b0be4026cd1c9a28ee32",
+    "De6_Persistence_Contracts_Tests.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "De6_Persistence_Contracts_Tests.out.log": "2e0aaddbdb69b080424a5a1a60f6f72fbfe6b5ad1444c4fba71ad53334c6c6d3",
+    "De6_Template_SmokeTests.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "De6_Template_SmokeTests.out.log": "cdf7d44d4b1aac918d3e080dd94c1dd13d07176d9bc0330f25c059ba61ee402b",
+    "De6_Transport_Tcp_K2_Tests.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "De6_Transport_Tcp_K2_Tests.out.log": "1f3c0652141f3543987512910cbd2cd47987503828cd96eb7ba989d72167fa36",
+    "De6_Transport_Tcp_Tests.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "De6_Transport_Tcp_Tests.out.log": "154870efa13bf809e51f70a1e5343f198799dec536b32f35c89b2a0c16ee217a",
+    "Demo-safeguards-80-r2.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Demo-safeguards-80-r2.out.log": "2cd8df903ed1142a3cbba953a6948426aaaff405e2a3ce890fe303cb063dc833",
+    "Demo-safeguards-80.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Demo-safeguards-80.out.log": "8123b80546155b5a70c5c64688b84f80a43cdf8877a9a02bc699a923e6b1d6a1",
+    "Full-SQL-integration.err.log": "d3397d357c7432be9272d67f5133cadc985d85af47417b274f2cb4dee557af9f",
+    "Full-SQL-integration.out.log": "9c2d35133c440cb03947095565febd3aa086fb36f42b44de5eb8360920ded91f",
+    "Host-SQL-probes.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Host-SQL-probes.out.log": "b9a5905760b0427427af6594484080163c53d0f1b5c298ca6a31156f76dcc14d",
+    "Live-booking-races-and-sellout-r2.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Live-booking-races-and-sellout-r2.out.log": "869642a50cc4ede1ed0051f4a8df816e70827076bfebae5aa89c60201a880320",
+    "Live-booking-races-and-sellout.err.log": "2692badcc1811e98bd8b1f5f3e3b25ecbe732fb7fa34dae06d00c673dd9f3c3f",
+    "Live-booking-races-and-sellout.out.log": "25e4fbf46d0be2db653bd10eeaaf9a874282327dbe6e28fcede48681f308bd4a",
+    "Live-HOLD-primary-failover-r2.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Live-HOLD-primary-failover-r2.out.log": "8940e5e8c4214ffaf9074399f1eef69341700986cdd8d21d3379a5da33f31c17",
+    "MainForm-final-r2.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "MainForm-final-r2.out.log": "add42ab71a07642417918aa83783a3b8929afa4d21464ad2fdf954623244ac54",
+    "Recovery-four-final-r2.err.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Recovery-four-final-r2.out.log": "20ef6e96b66a6464ce90c260528182f6f6142ad42190dfb8a6bd302f3c2beb4a",
+    "SQL-expiry-races.err.log": "3690d67dc74575c5591f6f0135ad1300c8e94c894e5a2474f316cd39dffb8148",
+    "SQL-expiry-races.out.log": "a3d3e6cc11178f1be179edabec5db595caa9dd9daaf57f219994aac76960a9f1"
+  }
+}

@@ -215,6 +215,10 @@ public sealed class ClientRequestDispatcher
                         writer.WriteString("status", r.Status.ToString().ToUpperInvariant());
                         writer.WriteString("createdUtc", r.CreatedUtc.ToString("O"));
                         writer.WriteNumber("updatedIndex", r.UpdatedIndex);
+                        if (r.TicketId is { } ticketId) writer.WriteString("ticketId", ticketId);
+                        else writer.WriteNull("ticketId");
+                        if (r.ExpiresAtUtc is { } expiry) writer.WriteString("expiresAtUtc", expiry.ToString("O"));
+                        else writer.WriteNull("expiresAtUtc");
                         writer.WriteEndObject();
                     }
                     writer.WriteEndArray();

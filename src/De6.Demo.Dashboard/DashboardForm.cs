@@ -207,7 +207,7 @@ public sealed class DashboardForm : Form
             {
                 var hooks = await environment.Rpc.Admin(2, new { type = "ADMIN_DEMO_STATUS", runId = scenario.RunId });
                 return hooks.GetProperty("rules").EnumerateArray().Any(r => r.GetProperty("rule").GetProperty("point").GetString() == "AfterRecoveryStage" && r.GetProperty("hits").GetInt64() > 0);
-            }, "UI recovery paused");
+            }, "UI recovery paused", seconds: 60);
             Check(busy && stop.Enabled, "Stop remains enabled during an active recovery");
             Render(); await Poll(); Capture("06-stop-enabled-during-recovery");
             var watch = Stopwatch.StartNew(); await RequestStop(); await running;
@@ -217,7 +217,7 @@ public sealed class DashboardForm : Form
             Capture("07-cancelled-and-stopped");
             DemoJson.Save(Path.Combine(directory, "ui-smoke.json"), new { mode = "LOCAL", method = "Application-owned WinForms smoke; actual handlers, live polling and native DrawToBitmap; no external desktop clicks", checks, completedFolder, cancelledFolder = scenario.Folder });
         }
-        finally { await Stop(); }
+        finally { await RequestStop(); }
     }
     private async void OnClosingAsync(object? sender, FormClosingEventArgs e)
     {

@@ -53,7 +53,7 @@ public sealed class DemoEnvironment(DemoProfile profile) : IAsyncDisposable
                 lanAttached = true;
                 foreach (var n in profile.Nodes) Check(await Rpc.Agent(n.Id, new { type = "PREPARE_CASE" }, token));
                 foreach (var n in profile.Nodes) Check(await Rpc.Agent(n.Id, new { type = "START_HOST" }, token));
-                foreach (var n in profile.Nodes) await Wait(async () => { await Rpc.Status(n.Id, token); return true; }, "LAN Host TLS startup", token: token);
+                foreach (var n in profile.Nodes) await WaitForHost(n.Id, token);
                 return;
             }
             if (profile.Mode != "LOCAL") throw new InvalidOperationException("Only controller profiles can operate a cluster.");
@@ -64,9 +64,27 @@ public sealed class DemoEnvironment(DemoProfile profile) : IAsyncDisposable
                 await Wait(async () => { var r = await Rpc.Agent(n.Id, new { type = "STATUS" }, token); return r.GetProperty("status").GetString() == "OK"; }, "Agent startup", token: token);
                 Check(await Rpc.Agent(n.Id, new { type = "START_HOST" }, token));
             }
-            foreach (var n in profile.Nodes) await Wait(async () => { await Rpc.Status(n.Id, token); return true; }, "Host TLS startup", token: token);
+            foreach (var n in profile.Nodes) await WaitForHost(n.Id, token);
         }
         finally { lifecycle.Release(); }
+    }
+    private Task WaitForHost(int nodeId, CancellationToken token) => Wait(async () =>
+    {
+        var status = await Rpc.Agent(nodeId, new { type = "STATUS" }, token);
+        Check(status);
+        RequireHostRunning(status, nodeId);
+        await Rpc.Status(nodeId, token);
+        return true;
+    }, $"S{nodeId} Host SQL/TLS startup", seconds: 75, token: token);
+
+    internal static void RequireHostRunning(JsonElement status, int nodeId)
+    {
+        if (!status.GetProperty("hostAlive").GetBoolean())
+        {
+            string exit = status.TryGetProperty("hostExitCode", out var code) && code.ValueKind == JsonValueKind.Number
+                ? code.GetInt32().ToString() : "unknown";
+            throw new InvalidOperationException($"S{nodeId} Host exited before SQL/TLS readiness (exit {exit}). Inspect that node's host .err.log for its startup phase and SQL error; no business scenario has started.");
+        }
     }
     public async Task Recover(string key, string kind, int source = 3, int target = 1, int candidate = 2, string? fence = null, CancellationToken token = default)
     {

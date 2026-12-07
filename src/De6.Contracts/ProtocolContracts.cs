@@ -1,9 +1,11 @@
+using System.Text.Json.Serialization;
+
 namespace De6.Contracts;
 
-public enum BookingAction { Hold, Confirm, Cancel }
+public enum BookingAction { Hold, Confirm, Cancel, Expire }
 public enum SeatStatus { Available, Held, Sold }
-public enum ReservationStatus { Held, Confirmed, Cancelled }
-public enum DecisionKind { HeldCreated, SoldConfirmed, HoldCancelled, NoChange }
+public enum ReservationStatus { Held, Confirmed, Cancelled, Expired }
+public enum DecisionKind { HeldCreated, SoldConfirmed, HoldCancelled, NoChange, HoldExpired }
 public enum TransportStatus { ClusterNotReady, Unknown, Final, RetryLater, Rejected, NotFound }
 
 public static class ResultCodes
@@ -15,6 +17,8 @@ public static class ResultCodes
     public const string AlreadySold = "ALREADY_SOLD";
     public const string AlreadyConfirmed = "ALREADY_CONFIRMED";
     public const string ReservationCancelled = "RESERVATION_CANCELLED";
+    public const string ReservationExpired = "RESERVATION_EXPIRED";
+    public const string OkExpired = "OK_EXPIRED";
     public const string AlreadyCancelled = "ALREADY_CANCELLED";
     public const string TicketNotCancellable = "TICKET_NOT_CANCELLABLE";
     public const string NotOwner = "NOT_OWNER";
@@ -25,7 +29,12 @@ public static class ResultCodes
     public const string ClusterNotReady = "CLUSTER_NOT_READY";
 }
 
-public sealed record CommandData(BookingAction Action, int TripId, int SeatNo, Guid? ReservationId);
+public sealed record CommandData(BookingAction Action, int TripId, int SeatNo, Guid? ReservationId)
+{
+    // Internal expiry only. Omitted for every existing public v1 command/event.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? ExpectedExpiresAtUtc { get; init; }
+}
 public sealed record CommandIdentity(Guid DatasetId, Guid RequestId, string OwnerId, string CommandHash, CommandData Command);
 public sealed record AuthenticatedCommand(CommandIdentity Identity);
 public sealed record AcceptedAuthority(long Epoch, int LeaderId);

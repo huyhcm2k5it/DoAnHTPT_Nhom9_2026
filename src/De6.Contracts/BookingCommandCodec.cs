@@ -13,7 +13,8 @@ public static class BookingCommandCodec
         // Duplicate fields or conflicting aliases must not have two interpretations.
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in payload.EnumerateObject())
-            if (!names.Add(property.Name)) return false;
+            if (!names.Add(property.Name) || property.Name is "origin" or "decisionUtc" or "expiresAtUtc" or
+                "expectedExpiresAtUtc" or "expiryRequestId") return false;
         bool hasType = payload.TryGetProperty("type", out var type);
         bool hasAction = payload.TryGetProperty("action", out var action);
         if (!hasType && !hasAction || hasType && type.ValueKind != JsonValueKind.String ||
@@ -62,6 +63,8 @@ public static class BookingCommandCodec
 
     public static byte[] Write(CommandData command)
     {
+        if (command.Action == BookingAction.Expire || command.ExpectedExpiresAtUtc is not null)
+            throw new ArgumentException("Internal expiry cannot be written as a public pending command.", nameof(command));
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
         {

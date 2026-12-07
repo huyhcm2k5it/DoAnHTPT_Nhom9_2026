@@ -326,8 +326,8 @@ internal static partial class Program
     {
         var dataset = Fixtures.SampleDatasetId; var authority = new AcceptedAuthority(1, 3);
         var manifest = new RecoveryManifest(Guid.NewGuid(), dataset, RecoveryRunKind.Bootstrap, null, authority,
-            new[] { 1, 2, 3 }, 2, 0, ClusterRecoveryPlanner.SeedHash(dataset), new byte[32]);
-        var reports = new[] { 1, 2, 3 }.Select(id => new RecoveryManifestReadback(id, manifest, authority, 2, 0,
+            new[] { 1, 2, 3 }, StorageSchema.CurrentVersion, 0, ClusterRecoveryPlanner.SeedHash(dataset), new byte[32]);
+        var reports = new[] { 1, 2, 3 }.Select(id => new RecoveryManifestReadback(id, manifest, authority, StorageSchema.CurrentVersion, 0,
             manifest.HeadHash, manifest.BusinessDigest, true, true));
         var control = new ClusterControl(node, dataset);
         control.ApplyVerifiedActivation(RecoveryManifestReadbackVerifier.Verify(manifest, reports));
@@ -351,9 +351,10 @@ internal static partial class Program
         }
         public ValueTask<StableSnapshot> ReadSeatsSnapshotAsync(long index, CancellationToken token = default) => Inner.ReadSeatsSnapshotAsync(index, token);
         public ValueTask<StableReservationsSnapshot> ReadReservationsSnapshotAsync(string owner, long index, CancellationToken token = default) => Inner.ReadReservationsSnapshotAsync(owner, index, token);
-        public Task MarkStableAsync(long index, CancellationToken token = default) { control.PublishStableIndex(index); return Task.CompletedTask; }
-        public async Task<StoreApplyResult> DecideAndApplyAsync(AuthenticatedCommand command, AcceptedAuthority authority, long index, CancellationToken token = default)
+        public Task MarkStableAsync(long index, ServingAuthorityStamp authority, CancellationToken token = default) { control.PublishStableIndex(authority, index); return Task.CompletedTask; }
+        public async Task<StoreApplyResult> DecideAndApplyAsync(AuthenticatedCommand command, ServingAuthorityStamp authority, long index, CancellationToken token = default)
         {
+            using var lease = control.EnterAdmittedPrimary(authority, index);
             var result = await Inner.DecideAndApplyAsync(command, authority, index, token);
             control.RecordLocalAppliedIndex(index); return result;
         }

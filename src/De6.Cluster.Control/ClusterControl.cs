@@ -27,7 +27,7 @@ public sealed record ClusterControlSnapshot(int NodeId, Guid DatasetId, ServingR
 /// Owns local serving authority and the SQL access gate. A process always starts closed.
 /// Only recovery code in this assembly can apply a verified activation.
 /// </summary>
-public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApplyProgress, IPendingReplicationGate, IBackupAvailabilityGate, IArchiveRepairProgress
+public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, IServingGenerationGate, ILocalApplyProgress, IPendingReplicationGate, IBackupAvailabilityGate, IArchiveRepairProgress
 {
     private readonly object _sync = new();
     private readonly int _nodeId;
@@ -49,6 +49,8 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
     private PersistedEvent? _pendingReplication;
     private bool _backupAvailable = true;
     private string? _blockReason;
+    private long _generation;
+    private bool _storageHealthy = true;
 
     public ClusterControl(int nodeId, Guid datasetId, AcceptedAuthority? persistedAuthority = null,
         long persistedLastAppliedIndex = 0, TimeProvider? timeProvider = null)
@@ -82,6 +84,65 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
         get { lock (_sync) return _acceptedAuthority?.LeaderId ?? 0; }
     }
 
+    public long StateGeneration { get { lock (_sync) return _generation; } }
+    public bool StorageHealthy { get { lock (_sync) return _storageHealthy; } }
+
+    public bool ReportStorageHealth(long expectedGeneration, bool healthy)
+    {
+        lock (_sync)
+        {
+            if (_generation != expectedGeneration) return false;
+            _storageHealthy = healthy;
+            if (!healthy) BlockLocked("SQL_HEALTH_CHECK_FAILED");
+            return true;
+        }
+    }
+
+    public ServingAuthorityStamp? CaptureServingAuthority()
+    {
+        lock (_sync) return _backupAvailable ? CapturePrimaryAuthorityLocked() : null;
+    }
+
+    // A background backup probe must also run while backup availability is false.
+    public ServingAuthorityStamp? CapturePrimaryAuthority()
+    {
+        lock (_sync) return CapturePrimaryAuthorityLocked();
+    }
+
+    private ServingAuthorityStamp? CapturePrimaryAuthorityLocked() =>
+        _role == ServingRole.PrimaryReady && _acceptedAuthority is { } authority
+            ? new(_generation, authority.Epoch, authority.LeaderId) : null;
+
+    private bool MatchesPrimaryLocked(ServingAuthorityStamp stamp) =>
+        _generation == stamp.Generation && _role == ServingRole.PrimaryReady &&
+        _acceptedAuthority == stamp.Authority;
+
+    public bool IsCurrent(ServingAuthorityStamp stamp)
+    {
+        lock (_sync) return MatchesPrimaryLocked(stamp) && _backupAvailable;
+    }
+
+    public bool TryBlockUncertain(ServingAuthorityStamp stamp)
+    {
+        lock (_sync)
+        {
+            if (!MatchesPrimaryLocked(stamp)) return false;
+            BlockLocked("UNCERTAIN_OPERATION");
+            return true;
+        }
+    }
+
+    public bool TryBlockState(long expectedGeneration, string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        lock (_sync)
+        {
+            if (_generation != expectedGeneration) return false;
+            BlockLocked(reason);
+            return true;
+        }
+    }
+
     public ClusterControlSnapshot Snapshot
     {
         get
@@ -94,12 +155,12 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
         }
     }
 
-    public void ReportBackupAvailability(AcceptedAuthority authority, long stableIndex, bool available)
+    public void ReportBackupAvailability(ServingAuthorityStamp authority, long stableIndex, bool available)
     {
         lock (_sync)
         {
             // Stale probes cannot reopen recovery, storage faults, or an unstable prefix.
-            if (_role == ServingRole.PrimaryReady && _acceptedAuthority == authority &&
+            if (MatchesPrimaryLocked(authority) &&
                 _stableIndex == stableIndex && _lastAppliedIndex == stableIndex)
                 _backupAvailable = available;
         }
@@ -148,6 +209,7 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
                 !_exclusiveLeaseActive || _activeLeases != 1)
                 throw new InvalidOperationException("Archived reset requires an exclusive maintenance grant.");
             _lastAppliedIndex = _stableIndex = 0;
+            _generation++;
             _pendingReplication = null;
             _installedRecoveryContext = null;
             _electionCandidateId = null;
@@ -165,6 +227,17 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
         }
     }
 
+    public void PublishStableIndex(ServingAuthorityStamp stamp, long index)
+    {
+        lock (_sync)
+        {
+            if (!MatchesPrimaryLocked(stamp) || !_backupAvailable ||
+                index != _stableIndex + 1 || index > _lastAppliedIndex)
+                throw new InvalidOperationException("Stable publication belongs to a stale serving generation or prefix.");
+            _stableIndex = index;
+        }
+    }
+
     public async Task BeginMaintenanceAsync(long expectedIndex, CancellationToken cancellationToken = default)
     {
         Task waitForLeases;
@@ -177,11 +250,13 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
             if (_role == ServingRole.PrimaryReady && _stableIndex != expectedIndex)
             {
                 _role = ServingRole.BlockedUncertain;
+                _generation++;
                 _installedRecoveryContext = null;
                 throw new InvalidOperationException("An unstable local Apply must be resolved before primary maintenance.");
             }
 
             _role = ServingRole.Maintenance;
+            _generation++;
             _pendingReplication = null;
             _installedRecoveryContext = null;
             if (_activeLeases == 0) return;
@@ -197,6 +272,7 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
             if (_lastAppliedIndex != expectedIndex)
             {
                 _role = ServingRole.BlockedUncertain;
+                _generation++;
                 throw new InvalidOperationException("An in-flight operation changed LastAppliedIndex during maintenance.");
             }
         }
@@ -211,6 +287,7 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
                 throw new InvalidOperationException("Recovery context can only be installed on a closed node.");
             ValidateRecoveryContext(context, expiresAt);
             _installedRecoveryContext = CopyContext(context);
+            _generation++;
             _recoveryContextExpiresAt = expiresAt;
         }
     }
@@ -220,7 +297,10 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
         lock (_sync)
         {
             if (_installedRecoveryContext?.RunId == runId)
+            {
                 _installedRecoveryContext = null;
+                _generation++;
+            }
         }
     }
 
@@ -236,6 +316,16 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
             _primaryMutationActive = true;
             _activeLeases++;
             return new Lease(() => ReleaseLease(LeaseKind.PrimaryMutation));
+        }
+    }
+
+    public IDisposable EnterAdmittedPrimary(ServingAuthorityStamp stamp, long expectedNextIndex)
+    {
+        lock (_sync)
+        {
+            if (!MatchesPrimaryLocked(stamp))
+                throw new InvalidOperationException("Primary admission belongs to a stale serving generation.");
+            return EnterPrimary(stamp.Authority, expectedNextIndex);
         }
     }
 
@@ -324,20 +414,28 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
         if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("A block reason is required.", nameof(reason));
         lock (_sync)
         {
-            _role = ServingRole.BlockedUncertain;
-            _blockReason = reason;
-            _pendingReplication = null;
-            _installedRecoveryContext = null;
+            // Storage calls this while its lease is held. Do not hide a genuine
+            // storage fault just because Maintenance is waiting for that lease.
+            BlockLocked(reason);
         }
+    }
+
+    private void BlockLocked(string reason)
+    {
+        _generation++;
+        _role = ServingRole.BlockedUncertain;
+        _blockReason = reason;
+        _pendingReplication = null;
+        _installedRecoveryContext = null;
     }
 
     public void BlockUncertain() => Block("UNCERTAIN_OPERATION");
 
-    public bool TryPauseForReplication(PersistedEvent entry)
+    public bool TryPauseForReplication(PersistedEvent entry, ServingAuthorityStamp authority)
     {
         lock (_sync)
         {
-            if (_role != ServingRole.PrimaryReady || entry.DatasetId != _datasetId ||
+            if (!MatchesPrimaryLocked(authority) || entry.DatasetId != _datasetId ||
                 _acceptedAuthority != new AcceptedAuthority(entry.Epoch, entry.WriterId) ||
                 entry.WriterId != _nodeId || entry.LogIndex != _lastAppliedIndex ||
                 entry.LogIndex != _stableIndex + 1 || _activeLeases != 0)
@@ -345,6 +443,7 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
             _pendingReplication = entry;
             _blockReason = "REPLICATION_UNCERTAIN";
             _role = ServingRole.BlockedUncertain;
+            _generation++;
             return true;
         }
     }
@@ -362,6 +461,7 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
                 return false;
             // Do not overwrite a subsequent Maintenance/recovery state. The SQL event remains.
             _blockReason = "UNCERTAIN_OPERATION";
+            _generation++;
             _pendingReplication = null;
             _installedRecoveryContext = null;
             return true;
@@ -382,6 +482,7 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
             _stableIndex = entry.LogIndex;
             _pendingReplication = null;
             _role = ServingRole.PrimaryReady;
+            _generation++;
             _blockReason = null;
             return true;
         }
@@ -392,6 +493,8 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
         ArgumentNullException.ThrowIfNull(authorization);
         var manifest = authorization.Manifest;
         manifest.Validate();
+        if (manifest.SchemaVersion != StorageSchema.CurrentVersion)
+            throw new UnauthorizedAccessException("Historical schema manifests cannot activate the current binary.");
         if (manifest.DatasetId != _datasetId || !manifest.ParticipantNodeIds.Contains(_nodeId))
             throw new UnauthorizedAccessException("The verified recovery manifest does not authorize this dataset and node.");
 
@@ -417,9 +520,11 @@ public sealed class ClusterControl : IAuthorityGate, IStoreAccessGate, ILocalApp
                 throw new InvalidOperationException("The verified manifest candidate differs from the local election result.");
 
             _role = manifest.NewAuthority.LeaderId == _nodeId ? ServingRole.PrimaryReady : ServingRole.BackupReady;
+            _generation++;
             _acceptedAuthority = manifest.NewAuthority;
             _stableIndex = manifest.TargetIndex;
             _backupAvailable = true;
+            _storageHealthy = true; // Activation includes verified durable SQL read-backs.
             _blockReason = null;
             _electionCandidateId = null;
             _electionRound = null;

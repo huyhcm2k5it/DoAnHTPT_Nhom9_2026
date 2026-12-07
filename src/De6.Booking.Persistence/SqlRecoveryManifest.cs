@@ -8,12 +8,32 @@ public sealed partial class SqlBookingStore
 {
     private sealed record StoredRecoveryManifest(RecoveryManifest Manifest, string Status, bool IsActive);
 
+    // Historical evidence only: this verifies stored bytes/hash but provides no current-prefix
+    // readback or activation authorization. Completed schema-2 rows remain readable after upgrade.
+    public async Task<RecoveryManifest?> ReadStoredRecoveryManifestAsync(Guid runId,
+        CancellationToken cancellationToken = default)
+    {
+        if (runId == Guid.Empty) throw new ArgumentException("RunId is required.", nameof(runId));
+        cancellationToken.ThrowIfCancellationRequested();
+        using var lease = gate.EnterRecoveryInspection();
+        return await Transaction(async (connection, transaction, _) =>
+        {
+            var stored = await ReadManifest(connection, transaction, runId);
+            if (stored is null) return ((RecoveryManifest?)null, (PersistedEvent?)null);
+            ValidateLocalParticipant(stored.Manifest);
+            ValidateManifestHash(stored.Manifest, await ReadStoredManifestHash(connection, transaction, runId));
+            return (stored.Manifest, (PersistedEvent?)null);
+        }, null, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task PersistRecoveryManifestAsync(RecoveryManifest manifest,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         manifest.Validate();
         ValidateLocalParticipant(manifest);
+        if (manifest.SchemaVersion != StorageSchema.CurrentVersion)
+            throw new InvalidDataException("Historical schema manifests cannot stage a current-schema recovery run.");
         cancellationToken.ThrowIfCancellationRequested();
         using var lease = gate.EnterMaintenance(manifest.TargetIndex);
 

@@ -6,10 +6,10 @@ Current checks cover startup configuration validation, the immutable closed boot
 
 - `unit/`: canonical bytes/hash fixtures, domain decisions, gate transitions, framing, receipt matching and pending identity.
 - `integration/`: independent SQL databases, durable atomic Apply, stable reads, TLS identity, real SDK/UI boundaries.
-- `fault-injection/`: V12 [T01-T36](../docs/De6_Thiet_Ke_Trien_Khai_V12.md), deterministic crash/partition/duplicate/ACK and response loss scenarios.
+- `fault-injection/`: V13 [T01-T36](../docs/De6_Thiet_Ke_Trien_Khai_V13.md), deterministic crash/partition/duplicate/ACK and response loss scenarios.
 - `evidence/`: use [the evidence template](evidence/TEMPLATE.md) for each case; redact secrets. Bulky/raw runtime outputs should be archived outside source and linked with checksums.
 
-These directories describe future work. No planned V12 business/fault case has passed merely because the smoke harness is green.
+These directories describe future work. No planned V13 business/fault case has passed merely because the smoke harness is green.
 
 Hướng dẫn thao tác và bàn giao theo người: [Phân công chi tiết](../docs/team/Phan_Cong_Nhom9.md). Mục 9–12 nêu thứ tự ghép, test project cần tạo, record và checklist PR. Bộ test nghiệp vụ tương lai phải được nối vào script/CI bằng lệnh thực; không suy PASS từ bootstrap.
 

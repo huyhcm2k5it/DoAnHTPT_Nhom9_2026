@@ -55,7 +55,9 @@ await Check("K6-03 HOLD then CONFIRM: seat SOLD, ticket issued, FINAL shown as s
     await a.SubmitAsync(BookingAction.Hold, 2);
     bool held = Cell(a, 2) is { Status: SeatStatus.Held, HeldByMe: true } && a.GetActions(2) is { CanConfirm: true, CanCancel: true, CanHold: false };
     CommandOutcome? sold = await a.SubmitAsync(BookingAction.Confirm, 2);
-    return held && sold?.Result is { Code: ResultCodes.OkSold, TicketId: not null } && Cell(a, 2).Status == SeatStatus.Sold && a.Last is { Success: true };
+    return held && sold?.Result is { Code: ResultCodes.OkSold, TicketId: not null } && Cell(a, 2).Status == SeatStatus.Sold &&
+        a.Last is { Success: true } && a.Last.TicketId == sold.Result.TicketId &&
+        a.MyReservations.Single(r => r.SeatNo == 2).TicketId == sold.Result.TicketId;
 });
 
 await Check("K6-04 HOLD then CANCEL then HOLD again", async () =>
@@ -216,7 +218,82 @@ await Check("K6-17 reservations must include dataset and epoch metadata", () =>
     catch (KeyNotFoundException) { return Task.FromResult(true); }
 });
 
+await Check("K6-ticket-01 issued ticket is retrieved after restart with a fresh local client store", async () =>
+{
+    string root = NewRoot();
+    Guid? ticket;
+    await using (var a = Client(root, 1))
+    {
+        await a.StartAsync();
+        await a.SubmitAsync(BookingAction.Hold, 2);
+        ticket = (await a.SubmitAsync(BookingAction.Confirm, 2))?.Result?.TicketId;
+    }
+    await using var restarted = Client(root, 1, subdir: "fresh-a-client");
+    await restarted.StartAsync();
+    await using var otherOwner = Client(root, 2);
+    await otherOwner.StartAsync();
+    return ticket.HasValue && restarted.Last is null && restarted.Pending.Count == 0 &&
+        restarted.MyReservations.Single().TicketId == ticket && otherOwner.MyReservations.Count == 0;
+});
+
+await Check("K6-ticket-02 UNKNOWN confirmation never invents a ticket; same identity resolves to issued ticket", async () =>
+{
+    string root = NewRoot();
+    var faults = new SimulatedFaults();
+    await using var a = Client(root, 1, faults);
+    await a.StartAsync();
+    await a.SubmitAsync(BookingAction.Hold, 3);
+    faults.CutAfterNextApply = true;
+    var unknown = await a.SubmitAsync(BookingAction.Confirm, 3);
+    bool notInvented = unknown?.Kind == CommandOutcomeKind.Unresolved && a.Last is null &&
+        a.MyReservations.Single().TicketId is null && a.Pending.Count == 1;
+    Guid original = a.Pending.Single().RequestId;
+    faults.NetworkDown = false;
+    await a.ResolvePendingAsync();
+    return notInvented && a.Pending.Count == 0 && a.Last?.RequestId == original &&
+        a.Last.TicketId is not null && a.MyReservations.Single().TicketId == a.Last.TicketId;
+});
+
+await Check("K6-ticket-03 read-model round trip preserves issued ticket and leaves cancelled rows without tickets", () =>
+{
+    Guid ticket = Guid.NewGuid();
+    var rows = new ReservationReadRow[]
+    {
+        new(Guid.NewGuid(),1,1,"A",ReservationStatus.Confirmed,DateTime.UtcNow,2,ticket),
+        new(Guid.NewGuid(),1,2,"A",ReservationStatus.Cancelled,DateTime.UtcNow,3)
+    };
+    var result = ReadModelCodec.ParseReservations(ReadModelCodec.WriteReservations(new(dataset,1,3,rows)));
+    return Task.FromResult(result.Reservations[0].TicketId == ticket && result.Reservations[1].TicketId is null);
+});
+
+foreach (string invalid in new[] { "empty", "wrong-status", "wrong-type", "duplicate" })
+    await Check("K6-ticket-04 rejects malformed ticket read-model: " + invalid, () =>
+    {
+        Guid ticket = invalid == "empty" ? Guid.Empty : Guid.NewGuid();
+        var row = new ReservationReadRow(Guid.NewGuid(),1,1,"A",
+            invalid == "wrong-status" ? ReservationStatus.Held : ReservationStatus.Confirmed,DateTime.UtcNow,1,ticket);
+        var rows = invalid == "duplicate" ? new[] { row, row with { ReservationId=Guid.NewGuid(),SeatNo=2 } } : new[] { row };
+        byte[] data = ReadModelCodec.WriteReservations(new(dataset,1,1,rows));
+        if (invalid == "wrong-type")
+        {
+            string json = System.Text.Encoding.UTF8.GetString(data);
+            data = System.Text.Encoding.UTF8.GetBytes(json.Replace($"\"ticketId\":\"{ticket:N}\"", "\"ticketId\":123"));
+        }
+        try { ReadModelCodec.ParseReservations(data); return Task.FromResult(false); }
+        catch (InvalidDataException) { return Task.FromResult(true); }
+    });
+
+await Check("K6-ticket-05 older reservation responses without ticketId remain readable without fabricating a ticket", () =>
+{
+    var row = new ReservationReadRow(Guid.NewGuid(),1,1,"A",ReservationStatus.Confirmed,DateTime.UtcNow,1);
+    string json = System.Text.Encoding.UTF8.GetString(ReadModelCodec.WriteReservations(new(dataset,1,1,new[] { row })));
+    var parsed = ReadModelCodec.ParseReservations(System.Text.Encoding.UTF8.GetBytes(json.Replace(",\"ticketId\":null", "")));
+    return Task.FromResult(parsed.Reservations.Single().TicketId is null);
+});
+
 foreach (var test in PlanRegressionCases.All(dataset, nodes))
+    await Check(test.Name, test.Run);
+foreach (var test in ExpiryClientCases.All(dataset))
     await Check(test.Name, test.Run);
 
 Console.WriteLine($"{passed}/{passed + failed} assertions passed (fake cluster; not T-matrix evidence).");

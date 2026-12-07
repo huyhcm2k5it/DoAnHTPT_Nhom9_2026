@@ -17,9 +17,10 @@
     "real SQL, disk durability and transaction isolation",
     "TCP/TLS/JSON and process races",
     "Bully network timing",
+    "60-second TTL, schema migration and event2 expiry decisions",
     "physical fencing and admin activation manifest",
     "multiple faults before repair",
     "arbitrary histories/unbounded proofs"
   ],
-  "spec_sha256": "f77b1780398cf92c221013169674a27a52015d431a87f99d41fce2a1a7eef153"
+  "spec_sha256": "decd68377bd766f5e258f84e76195997e98f66fdca1b62791a680b227a1fb007"
 }

@@ -2,7 +2,7 @@
 
 Phần này do Huy, Gia Quân và Đức An cùng hoàn thiện. Mỗi người trình bày phần gắn với module và test mình trực tiếp làm. Đây là khung báo cáo, chưa phải kết luận nghiệm thu.
 
-Nguồn sách là ND14/ND12 và sách Nguyễn Xuân Anh, *Bài giảng Hệ thống phân tán*, mục 2.8.5.2 về giao thức dựa trên bản chính, tr. 106–107, cùng mục 2.6.6 về phục hồi, tr. 88. Phạm vi kỹ thuật là V12 mục 10–14 và 20–23.
+Nguồn sách là ND14/ND12 và sách Nguyễn Xuân Anh, *Bài giảng Hệ thống phân tán*, mục 2.8.5.2 về giao thức dựa trên bản chính, tr. 106–107, cùng mục 2.6.6 về phục hồi, tr. 88. Phạm vi kỹ thuật là V13 mục 10–14 và 20–23.
 
 ## Huy về durable Apply và receipt
 
@@ -34,7 +34,7 @@ Ghi một trace bình thường từ Apply primary đến backup ACK và FINAL. 
 
 - Nguyễn Xuân Anh, *Bài giảng Hệ thống phân tán*, PTIT, 12/2014, mục 2.8.5.2 và 2.6.6.
 - Bài giảng PTIT ND14 về replication và ND12 về phục hồi.
-- [Thiết kế triển khai V12](../De6_Thiet_Ke_Trien_Khai_V12.md), mục 10–14, 20–23.
+- [Thiết kế triển khai V13](../De6_Thiet_Ke_Trien_Khai_V13.md), mục 10–14, 20–23.
 - [Ma trận kiểm thử](../testing/TEST_MATRIX.md) và [mẫu record](../testing/TEST_RECORD_TEMPLATE.md).
 
 

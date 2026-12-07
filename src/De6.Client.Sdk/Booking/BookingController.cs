@@ -19,6 +19,7 @@ public sealed class BookingController : IAsyncDisposable
     private readonly Guid _datasetId;
     private readonly int _clientId;
     private readonly string? _evidenceDirectory;
+    private readonly TimeProvider _clock;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _state = new();
     private readonly Dictionary<Guid, PendingItem> _pending = [];
@@ -26,7 +27,7 @@ public sealed class BookingController : IAsyncDisposable
     private readonly List<double> _latenciesMs = [];
     private readonly StreamWriter? _traceFile;
     private StableSnapshot? _board;
-    private IReadOnlyList<ReservationData> _reservations = [];
+    private IReadOnlyList<ReservationReadRow> _reservations = [];
     private DateTime? _boardReadUtc;
     private bool _stale;
     private bool _pendingRestored;
@@ -37,7 +38,8 @@ public sealed class BookingController : IAsyncDisposable
 
     public event Action? Changed;
 
-    public BookingController(IBookingGateway gateway, string ownerId, Guid datasetId, int clientId, string? evidenceDirectory = null)
+    public BookingController(IBookingGateway gateway, string ownerId, Guid datasetId, int clientId, string? evidenceDirectory = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         BookingCanonical.ValidateOwner(ownerId);
@@ -47,6 +49,7 @@ public sealed class BookingController : IAsyncDisposable
         _datasetId = datasetId;
         _clientId = clientId;
         _evidenceDirectory = evidenceDirectory;
+        _clock = timeProvider ?? TimeProvider.System;
         if (evidenceDirectory is not null)
         {
             Directory.CreateDirectory(evidenceDirectory);
@@ -65,7 +68,7 @@ public sealed class BookingController : IAsyncDisposable
     public bool BoardIsStale { get { lock (_state) return _stale; } }
     public string? LocalError { get { lock (_state) return _localError; } }
     public LastResult? Last { get { lock (_state) return _last; } }
-    public IReadOnlyList<ReservationData> MyReservations { get { lock (_state) return _reservations; } }
+    public IReadOnlyList<ReservationReadRow> MyReservations { get { lock (_state) return _reservations; } }
     public IReadOnlyList<PendingItem> Pending { get { lock (_state) return _pending.Values.OrderBy(p => p.SavedUtc).ToArray(); } }
     public IReadOnlyList<TraceEntry> Trace { get { lock (_state) return _trace.ToArray(); } }
 
@@ -89,12 +92,20 @@ public sealed class BookingController : IAsyncDisposable
         lock (_state)
         {
             List<SeatCell> cells = [];
+            DateTime now = _clock.GetUtcNow().UtcDateTime;
             for (int seatNo = 1; seatNo <= 10; seatNo++)
             {
                 SeatView? seat = _board?.Seats.FirstOrDefault(s => s.SeatNo == seatNo);
                 bool mine = seat is { Status: SeatStatus.Held } && StringComparer.Ordinal.Equals(seat.OwnerId, _ownerId);
                 PendingItem? pending = _pending.Values.FirstOrDefault(p => p.SeatNo == seatNo);
-                cells.Add(new SeatCell(seatNo, seat?.Status, mine, mine ? seat!.ReservationId : null, pending));
+                DateTime? expires = mine ? _reservations.FirstOrDefault(r => r.ReservationId == seat!.ReservationId &&
+                    r.Status == ReservationStatus.Held)?.ExpiresAtUtc : null;
+                cells.Add(new SeatCell(seatNo, seat?.Status, mine, mine ? seat!.ReservationId : null, pending)
+                {
+                    ExpiresAtUtc = expires,
+                    HoldSecondsRemaining = expires is { } deadline ?
+                        (int)Math.Clamp(Math.Ceiling((deadline - now).TotalSeconds), 0, HoldPolicy.DurationSeconds) : null
+                });
             }
             return cells;
         }
@@ -106,7 +117,7 @@ public sealed class BookingController : IAsyncDisposable
         if (!_pendingRestored || cell is null || cell.Status is null || BoardIsStale || cell.Pending is not null) return SeatActions.None;
         return new SeatActions(
             CanHold: cell.Status == SeatStatus.Available,
-            CanConfirm: cell.HeldByMe && cell.ReservationId is not null,
+            CanConfirm: cell.HeldByMe && cell.ReservationId is not null && cell.HoldSecondsRemaining is not 0,
             CanCancel: cell.HeldByMe && cell.ReservationId is not null);
     }
 
@@ -262,9 +273,10 @@ public sealed class BookingController : IAsyncDisposable
                     _localError = null;
                     _final++;
                     if (resolvedLater) _resolvedLater++;
-                    _last = new LastResult(item.RequestId, result.SeatNo, result.Code, ResultMessages.Describe(result.Code), ResultMessages.IsSuccess(result.Code), DateTime.UtcNow);
+                    _last = new LastResult(item.RequestId, result.SeatNo, result.Code, ResultMessages.Describe(result.Code), ResultMessages.IsSuccess(result.Code), DateTime.UtcNow)
+                        { TicketId = result.TicketId };
                 }
-                Log("FINAL", $"req={item.ShortId} {item.Action} ghế {result.SeatNo} -> {result.Code}{(resolvedLater ? " (xác định sau UNKNOWN)" : "")}");
+                Log("FINAL", $"req={item.ShortId} {item.Action} ghế {result.SeatNo} -> {result.Code}{(result.TicketId is { } ticket ? $" ticket={ticket:D}" : "")}{(resolvedLater ? " (xác định sau UNKNOWN)" : "")}");
                 break;
             case CommandOutcomeKind.NotSubmitted:
                 lock (_state) { _pending.Remove(item.RequestId); _localError = outcome.Detail; if (!resolvedLater) _rejected++; }

@@ -21,7 +21,8 @@ internal static class PagingSqlCases
         var first = await store.ReadReservationsPageAsync("A", index, 0);
         var second = await store.ReadReservationsPageAsync("A", index, first.NextOffset!.Value);
         SqlTest.Require(first.Reservations.Count == 128 && second.Reservations.Count == 12 && second.NextOffset is null &&
-            first.Reservations.Concat(second.Reservations).Select(r => r.ReservationId).Distinct().Count() == 140,
+            first.Reservations.Concat(second.Reservations).Select(r => r.ReservationId).Distinct().Count() == 140 &&
+            first.Reservations.Concat(second.Reservations).All(r => r.TicketId is null),
             "SQL reservation pages lost or duplicated history.");
         SqlTest.Require((await store.ReadReservationsPageAsync("B", index, 0)).Reservations.Count == 0,
             "SQL reservation pagination leaked another owner.");

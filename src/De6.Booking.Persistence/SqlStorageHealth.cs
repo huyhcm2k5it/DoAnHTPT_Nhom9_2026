@@ -1,5 +1,4 @@
 using System.Data;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using De6.Contracts;
@@ -13,6 +12,17 @@ public sealed record SqlStorageHealthReport(int NodeId,Guid DatasetId,int Schema
 /// <summary>Read-only local startup evidence. This grants no lease, StableIndex or service authority.</summary>
 public sealed class SqlStorageHealth
 {
+    // Startup may tolerate a short SQL warm-up, but it never grants authority or retries a mutation.
+    // Runtime health monitoring deliberately continues to use single-attempt ProbeAsync.
+    public Task<SqlStorageHealthReport> ProbeStartupAsync(SqlStoreOptions options,
+        CancellationToken cancellation = default, Action<SqlStartupProbeRetry>? diagnostic = null)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(options);
+        var startup = SqlStartupProbe.ForReadOnlyStartup(options);
+        return SqlStartupProbe.ExecuteAsync(token => ProbeAsync(startup, token), cancellation, diagnostic);
+    }
+
     public async Task<SqlStorageHealthReport> ProbeAsync(SqlStoreOptions options,CancellationToken cancellation=default)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -32,9 +42,11 @@ public sealed class SqlStorageHealth
             "SELECT CONVERT(nvarchar(64),value) FROM sys.extended_properties WHERE class=0 AND name=N'De6.SchemaChecksum'",cancellation);
         var tables=await SqlSupport.Scalar(connection,transaction,
             "SELECT COUNT(*) FROM sys.tables WHERE schema_id=SCHEMA_ID('dbo') AND name IN ('Trips','Seats','Reservations','Tickets','OperationLog','RequestResults','NodeState','RecoveryManifest')",cancellation);
-        if(version is null or DBNull || Convert.ToInt32(version)!=2 ||
-            !string.Equals(Convert.ToString(checksum),await ExpectedSchemaChecksum(cancellation),StringComparison.Ordinal) || Convert.ToInt32(tables)!=8)
+        if(version is null or DBNull || Convert.ToInt32(version)!=StorageSchema.CurrentVersion ||
+            !string.Equals(Convert.ToString(checksum),(await SqlSchemaDefinition.LoadAsync(cancellation)).CurrentChecksum,StringComparison.Ordinal) || Convert.ToInt32(tables)!=8)
             throw new InvalidDataException("Existing SQL schema version/checksum/tables do not match; initialize or investigate separately.");
+        if(!await SqlSchemaDefinition.HasCurrentExpiryShape(connection,transaction,cancellation))
+            throw new InvalidDataException("Expiry schema columns/index/constraints do not match; initialize or investigate separately.");
 
         SqlStorageHealthReport report;
         using(var command=SqlSupport.Command(connection,transaction,
@@ -45,7 +57,7 @@ public sealed class SqlStorageHealth
         await using(var reader=await command.ExecuteReaderAsync(cancellation))
         {
             if(!await reader.ReadAsync(cancellation)) throw new InvalidDataException("NodeState is missing; probe does not seed databases.");
-            if(reader.GetByte(0)!=1 || reader.GetInt32(1)!=options.NodeId || reader.GetGuid(2)!=options.DatasetId || reader.GetInt32(3)!=2)
+            if(reader.GetByte(0)!=1 || reader.GetInt32(1)!=options.NodeId || reader.GetGuid(2)!=options.DatasetId || reader.GetInt32(3)!=StorageSchema.CurrentVersion)
                 throw new InvalidDataException("NodeState DatasetId/NodeId/schema does not match configuration.");
             var index=reader.GetInt64(4); var hash=(byte[])reader[5];
             if(index<0 || hash.Length!=32) throw new InvalidDataException("Invalid local applied metadata.");
@@ -57,7 +69,7 @@ public sealed class SqlStorageHealth
                 (>0,>=1 and <=3) => new AcceptedAuthority(epoch,leader.Value),
                 _ => throw new InvalidDataException("Invalid persisted authority metadata.")
             };
-            report=new(options.NodeId,options.DatasetId,2,index,hash,Convert.ToInt32(delayed),authority);
+            report=new(options.NodeId,options.DatasetId,StorageSchema.CurrentVersion,index,hash,Convert.ToInt32(delayed),authority);
             if(await reader.ReadAsync(cancellation)) throw new InvalidDataException("NodeState must have exactly one row.");
         }
         using(var command=SqlSupport.Command(connection,transaction,
@@ -78,17 +90,4 @@ public sealed class SqlStorageHealth
         return report;
     }
 
-    private static async Task<string> ExpectedSchemaChecksum(CancellationToken cancellation)
-    {
-        var assembly=Assembly.GetExecutingAssembly();
-        using var migrationOne=assembly.GetManifestResourceStream("De6.Schema.001.sql") ?? throw new InvalidOperationException("Missing migration 001 resource.");
-        using var migrationTwo=assembly.GetManifestResourceStream("De6.Schema.002.sql") ?? throw new InvalidOperationException("Missing migration 002 resource.");
-        using var seed=assembly.GetManifestResourceStream("De6.Seed.001.sql") ?? throw new InvalidOperationException("Missing seed resource.");
-        using var migrationOneReader=new StreamReader(migrationOne,Encoding.UTF8);
-        using var migrationTwoReader=new StreamReader(migrationTwo,Encoding.UTF8);
-        using var seedReader=new StreamReader(seed,Encoding.UTF8);
-        var content=await migrationOneReader.ReadToEndAsync(cancellation)+"\n--MIGRATION-002--\n"+
-            await migrationTwoReader.ReadToEndAsync(cancellation)+"\n--SEED--\n"+await seedReader.ReadToEndAsync(cancellation);
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
-    }
 }

@@ -2,7 +2,7 @@
 
 Người phụ trách: **Văn Khoa**. Đây là khung để thành viên tự hoàn thiện cùng phần code/test của mình; chưa phải báo cáo kết quả đã chạy.
 
-Nguồn cần đọc: ND2/ND12; Nguyễn Xuân Anh 2014 mục 2.1.2, 2.2.1 và 2.6.3. Phạm vi code: `src/De6.Client.Sdk/ và src/De6.Client.WinForms/`. Đặc tả triển khai: [V12](../De6_Thiet_Ke_Trien_Khai_V12.md).
+Nguồn cần đọc: ND2/ND12; Nguyễn Xuân Anh 2014 mục 2.1.2, 2.2.1 và 2.6.3. Phạm vi code: `src/De6.Client.Sdk/ và src/De6.Client.WinForms/`. Đặc tả triển khai: [V13](../De6_Thiet_Ke_Trien_Khai_V13.md).
 
 ## 1 Cơ sở lý thuyết
 

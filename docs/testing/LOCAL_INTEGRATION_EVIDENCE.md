@@ -1,5 +1,6 @@
 # Kết quả kiểm tra tích hợp local
 
+> Hồ sơ lịch sử tại ngày ghi; không mô tả bản V13 hiện tại. Xem [thiết kế V13](../De6_Thiet_Ke_Trien_Khai_V13.md) và hồ sơ kiểm chứng bản sửa trước khi vận hành.
 ## Rà soát bổ sung ngày 02/12/2026
 
 Bản được rà lại có nền b3efc19 trên feature/huy-database, PR #13 vào develop. Đợt này kiểm tra thêm lịch thực thi đồng thời giữa Freeze và xử lý phản hồi lỗi của replication.

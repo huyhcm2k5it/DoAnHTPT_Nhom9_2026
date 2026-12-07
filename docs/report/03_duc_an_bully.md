@@ -2,7 +2,7 @@
 
 **Đồ án Các hệ thống phân tán PTIT · Nhóm 9 · Đề 6 · Phần Đức An, Huy thực hiện thay**
 
-Cụm bán vé có ba node S1, S2, S3. Khi primary xảy ra sự cố, hệ thống cần tìm một ứng viên, xác định lịch sử được giữ và cấp lại quyền ghi. Đề 6 dùng Bully cho bước đầu. Control, fencing và đối soát dữ liệu theo V12 quyết định hai bước sau. [Phân công A1–A6](../team/Phan_Cong_Nhom9.md) · [Thiết kế V12](../De6_Thiet_Ke_Trien_Khai_V12.md)
+Cụm bán vé có ba node S1, S2, S3. Khi primary xảy ra sự cố, hệ thống cần tìm một ứng viên, xác định lịch sử được giữ và cấp lại quyền ghi. Đề 6 dùng Bully cho bước đầu. Control, fencing và đối soát dữ liệu theo V13 quyết định hai bước sau. [Phân công A1–A6](../team/Phan_Cong_Nhom9.md) · [Thiết kế V13](../De6_Thiet_Ke_Trien_Khai_V13.md)
 
 ## 1. Cơ sở lý thuyết và liên hệ môn học
 
@@ -15,7 +15,7 @@ Bầu chọn là bài toán chọn một tiến trình giữ vai trò điều ph
 | ND13, xác thực và quyền | Ánh xạ danh tính peer sang NodeId rồi kiểm quyền theo từng thao tác | Kiểm pin, sender, epoch và nguồn replay, T33 |
 | ND14, primary-backup | Đối chiếu bản sao tại cùng mốc và bảo toàn kết quả FINAL | Kiểm HeadHash và digest tại K, T18, T20, T30 |
 
-Ánh xạ này theo mục 2 của V12 và phần phân công. Mã CLO và rubric chính thức của lớp cần được đối chiếu khi nhóm nhận đúng đề cương từ giảng viên. [Đối chiếu slide trong V12](../De6_Thiet_Ke_Trien_Khai_V12.md#2-căn-cứ-bài-giảng-và-kết-quả-cần-chứng-minh)
+Ánh xạ này theo mục 2 của V13 và phần phân công. Mã CLO và rubric chính thức của lớp cần được đối chiếu khi nhóm nhận đúng đề cương từ giảng viên. [Đối chiếu slide trong V13](../De6_Thiet_Ke_Trien_Khai_V13.md#2-căn-cứ-bài-giảng-và-kết-quả-cần-chứng-minh)
 
 ## 2. Thuật toán Bully trong đề 6
 
@@ -30,7 +30,7 @@ Bầu chọn là bài toán chọn một tiến trình giữ vai trò điều ph
 | Đã có ANSWER hợp lệ | Chờ COORDINATOR tối đa 5 giây. Hết hạn thì lên lịch bầu lại với backoff từ 0 đến 500 ms. |
 | Nhận COORDINATOR hợp lệ trong giai đoạn phục hồi | Cập nhật ứng viên và vòng bầu. Quyền phục vụ tiếp tục do Control quản lý. |
 
-`ElectionRound` gồm ID tiến trình khởi xướng và GUID của vòng. Round giúp đối chiếu ANSWER và khử bản tin lặp. `AuthorityEpoch` xác định đợt quyền hiện hành. Sau khi chuyển epoch, bản tin bầu từ epoch cũ bị bỏ. Thời gian trong bảng là tham số demo V12.
+`ElectionRound` gồm ID tiến trình khởi xướng và GUID của vòng. Round giúp đối chiếu ANSWER và khử bản tin lặp. `AuthorityEpoch` xác định đợt quyền hiện hành. Sau khi chuyển epoch, bản tin bầu từ epoch cũ bị bỏ. Thời gian trong bảng là tham số demo V13.
 
 **Vì sao chọn được ứng viên?** Khi kết nối ổn định, một ID thấp hơn nhận được ANSWER từ node đủ điều kiện cao hơn sẽ chờ kết quả. Node đủ điều kiện cao nhất không còn node cao hơn có thể trả lời, nên nó công bố ứng viên. Nếu nhiều node khởi động bầu và đều phải hỏi các ID cao hơn, số bản tin của một đợt bầu có thể tăng bậc hai theo số thành viên. Trong mạng bị chia cắt, từng phía có thể nghi ngờ khác nhau. Điều kiện cấp quyền ở mục 4 vẫn phải được kiểm tra.
 
@@ -54,15 +54,15 @@ Gate là điểm kiểm tra điều kiện trước mỗi thao tác. Quyền ghi
 2. Kiểm tra hai node khác nhau, cùng DatasetId, schema và quyền đã chấp nhận. Kiểm chuỗi hash và dữ liệu nghiệp vụ. Tại mỗi index chung, các checkpoint phải khớp. Nếu cùng index có hash hoặc digest khác, giữ đóng để điều tra.
 3. Khi một log là tiền tố của log kia, lấy log dài hơn làm nguồn. Ví dụ S2 thắng bầu với log tới 4, S1 có log tới 5 và hai log khớp tới 4. S1 gửi event 5 để S2 bắt kịp. Cả hai phải đạt K=5 và có cùng HeadHash cùng digest dữ liệu nghiệp vụ và kết quả. Vai trò ứng viên của S2 được giữ.
 4. Ghi một manifest chung gồm RunId, DatasetId, old/new epoch, candidate, hai participant, K, HeadHash, digest và tham chiếu bằng chứng fencing. Mỗi participant ghi manifest và accepted authority mới trong một transaction cục bộ. Khi một bước ghi hoặc hoàn tất bị gián đoạn, sử dụng lại chính manifest và RunId. Control hiện có bước ghi và đọc lại trạng thái hoàn tất trên đủ participant.
-5. Khi đã có authorization hợp lệ, áp dụng quyền trên node đúng dataset và participant, với mốc local khớp K. Đặt mốc ổn định tại K. Candidate trở thành PRIMARY_READY và node còn lại thành BACKUP_READY theo quy trình V12. Client reconnect, đăng nhập lại và tra cứu yêu cầu đang chờ bằng RequestId cũ.
+5. Khi đã có authorization hợp lệ, áp dụng quyền trên node đúng dataset và participant, với mốc local khớp K. Đặt mốc ổn định tại K. Candidate trở thành PRIMARY_READY và node còn lại thành BACKUP_READY theo quy trình V13. Client reconnect, đăng nhập lại và tra cứu yêu cầu đang chờ bằng RequestId cũ.
 
 **Vì sao giữ được FINAL khi mất một node?** Một FINAL phải có cùng event và kết quả lưu bền vững trên primary và ít nhất một backup. Trong tập ba node, mọi cặp hai node còn sống giao với mọi cặp hai node từng lưu FINAL. Vì thế, bất kỳ FINAL nào cũng còn trong ít nhất một log của hai survivor, với giả thiết một lỗi và dữ liệu còn nguyên. Kiểm quan hệ tiền tố và giữ log dài hơn giúp giữ lại các event đó. Chỉ còn một survivor thì lập luận giao hai tập không còn áp dụng.
 
-**Nếu client chưa thấy kết quả.** Sau local commit mà chưa có backup Apply, event có thể chỉ tồn tại trên primary cũ. Nếu backup đã Apply nhưng ACK hoặc phản hồi thất lạc, log của backup có thể vẫn giữ event. Client thấy UNKNOWN trong cả hai tình huống và phải tra cứu hoặc retry cùng RequestId. Giao thức ghi nhận kết quả theo lịch sử được giữ sau phục hồi. [V12, mục 12–13](../De6_Thiet_Ke_Trien_Khai_V12.md#12-bầu-chọn-bully-và-chuyển-quyền)
+**Nếu client chưa thấy kết quả.** Sau local commit mà chưa có backup Apply, event có thể chỉ tồn tại trên primary cũ. Nếu backup đã Apply nhưng ACK hoặc phản hồi thất lạc, log của backup có thể vẫn giữ event. Client thấy UNKNOWN trong cả hai tình huống và phải tra cứu hoặc retry cùng RequestId. Giao thức ghi nhận kết quả theo lịch sử được giữ sau phục hồi. [V13, mục 12–13](../De6_Thiet_Ke_Trien_Khai_V13.md#12-bầu-chọn-bully-và-chuyển-quyền)
 
 ## 5. Xác thực peer và quyền replay
 
-Xác thực peer trả lời câu hỏi node từ xa là ai. V12 dùng chứng thư peer đã cấu hình, ánh xạ pin sang NodeId rồi đối chiếu với danh tính khai báo. Sau bước đó, mỗi loại bản tin được kiểm quyền riêng. Khi nối đầy đủ Host/TCP, cổng dành cho quầy phải chặn peer/admin RPC.
+Xác thực peer trả lời câu hỏi node từ xa là ai. V13 dùng chứng thư peer đã cấu hình, ánh xạ pin sang NodeId rồi đối chiếu với danh tính khai báo. Sau bước đó, mỗi loại bản tin được kiểm quyền riêng. Khi nối đầy đủ Host/TCP, cổng dành cho quầy phải chặn peer/admin RPC.
 
 | Thao tác | Điều kiện cấp quyền |
 | --- | --- |
@@ -74,7 +74,7 @@ Context replay là quyền giới hạn để nhận lịch sử đã chốt tr�
 
 ## 6. Bootstrap, restart và rejoin
 
-- **Bootstrap lần đầu.** V12 yêu cầu đủ ba kho dữ liệu mới với NodeId khác nhau và cùng dataset/schema/seed tại K=0. So seed hash và digest, lưu rồi đọc lại quyền epoch 1 cho S3 trên cả ba. Lõi hiện có planner kiểm tra dữ liệu đầu vào và tạo manifest bootstrap.
+- **Bootstrap lần đầu.** V13 yêu cầu đủ ba kho dữ liệu mới với NodeId khác nhau và cùng dataset/schema/seed tại K=0. So seed hash và digest, lưu rồi đọc lại quyền epoch 1 cho S3 trên cả ba. Lõi hiện có planner kiểm tra dữ liệu đầu vào và tạo manifest bootstrap.
 - **Restart.** Node boot vào RECOVERING. Khi có manifest dở, đọc bằng chứng trên các participant rồi tiếp tục đúng run. Không tạo run cạnh tranh hoặc hạ epoch khi thấy metadata không đồng nhất. Nếu thiếu bằng chứng, giữ đóng.
 - **Rejoin theo tiền tố.** Chốt trên primary `K = StableIndex = LastAppliedIndex` sau khi xử lý xong mutation đang chờ. Node trở lại nhận các event còn thiếu. So HeadHash và digest tại K trước khi lưu quyền hiện hành và admit thành backup. NodeId và bí mật cấu hình vẫn thuộc từng máy.
 - **Rejoin có đuôi xung đột.** Planner trả `RequiresArchiveRepair`. Thiết kế yêu cầu người vận hành duyệt RepairPlan, lưu trữ log cũ và dựng lại từ seed cùng log hiện hành. Đường thực hiện archive/repair còn chờ tích hợp. S3 trở lại với ID cao hơn vẫn phải qua các bước rejoin.
@@ -120,16 +120,16 @@ Khi chạy G3/G4, ghi commit SHA, node và dataset, round và epoch, RunId, mố
 | Nếu chỉ một node đã ghi manifest rồi tiến trình chết? | Boot giữ cổng đóng, lấy lại đúng RunId và manifest, hoàn tất phần còn thiếu rồi đọc lại đủ participant. |
 | Vì sao node cũ có ID cao hơn không tự giành lại primary? | Node cũ phải catch-up và được admit. Mỗi lần thay primary lại cần qua quy trình cấp quyền. |
 | Vì sao peer có chứng thư hợp lệ vẫn có thể bị từ chối replay? | Danh tính chỉ xác định nguồn. RecoveryContext còn ràng buộc RunId, nguồn/đích, mốc dữ liệu, epoch và thời hạn. |
-| Cụm cam kết chịu bao nhiêu lỗi? | Một node không sẵn sàng trong đợt hoạt động bắt đầu từ ba bản sao đã đồng bộ, theo giả thiết V12. Lỗi thứ hai trước khi phục hồi đủ ba node nằm ngoài mức cam kết. |
+| Cụm cam kết chịu bao nhiêu lỗi? | Một node không sẵn sàng trong đợt hoạt động bắt đầu từ ba bản sao đã đồng bộ, theo giả thiết V13. Lỗi thứ hai trước khi phục hồi đủ ba node nằm ngoài mức cam kết. |
 
 **Trình tự trình bày đề xuất.** Giới thiệu ba node và lý do cần bầu. Chạy qua trace S3 mất heartbeat rồi chỉ ra cổng vẫn đóng. Dùng ví dụ S2 tới index 4 và S1 tới index 5 để giải thích đối soát. Kết thúc bằng ca retry cùng RunId, kết quả kiểm thử đã có và phần cần nghiệm thu trên cụm.
 
 ## Tài liệu tham khảo
 
-1. Lê Ngọc Bảo, bài giảng Các hệ thống phân tán, PTIT. ND7 slide 9–10 về Bully, ND12 slide 2–3, 6, 8–9, 11–14 về chịu lỗi và phục hồi, ND13 và ND14 theo ánh xạ tại mục 2 của V12.
+1. Lê Ngọc Bảo, bài giảng Các hệ thống phân tán, PTIT. ND7 slide 9–10 về Bully, ND12 slide 2–3, 6, 8–9, 11–14 về chịu lỗi và phục hồi, ND13 và ND14 theo ánh xạ tại mục 2 của V13.
 2. Nguyễn Xuân Anh, *Bài giảng Hệ thống phân tán*, PTIT, 2014. Mục 2.3.5.1, tr. 59 về Bully, mục 2.6.6, tr. 88 về phục hồi, mục 2.8.5.2, tr. 106–107 về primary-based.
 3. Héctor García-Molina, *Elections in a Distributed Computing System*, IEEE Transactions on Computers 31(1), 1982, tr. 48–59, phụ lục I. [Bài báo gốc](https://csis.pace.edu/~marchese/CS865/Papers/garcia_elections.pdf)
-4. Nhóm 9, [Thiết kế V12](../De6_Thiet_Ke_Trien_Khai_V12.md), mục 2, 5–6, 12–15, 17 và phần nghiệm thu. [Báo cáo chung primary-backup và phục hồi](04_primary_backup_phuc_hoi.md)
+4. Nhóm 9, [Thiết kế V13](../De6_Thiet_Ke_Trien_Khai_V13.md), mục 2, 5–6, 12–15, 17 và phần nghiệm thu. [Báo cáo chung primary-backup và phục hồi](04_primary_backup_phuc_hoi.md)
 
 
 ## Phụ lục tích hợp ngày 01/12/2026

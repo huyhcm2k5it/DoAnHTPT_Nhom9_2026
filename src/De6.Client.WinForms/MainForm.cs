@@ -19,13 +19,18 @@ internal sealed class MainForm : Form
     private readonly Button _refresh = new();
     private readonly Button _resolve = new();
     private readonly Button _export = new();
+    private readonly Button _copyTicket = new();
+    private readonly TextBox _ticketId = new();
     private readonly ListView _mine = new();
     private readonly ListView _pending = new();
     private readonly TextBox _trace = new();
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 3000 };
+    private readonly System.Windows.Forms.Timer _countdownTimer = new() { Interval = 1000 };
     private readonly CancellationTokenSource _lifetime = new();
     private int _selectedSeat = 1;
     private int _renderedTrace = -1;
+    private Guid? _shownTicketRequestId;
+    private bool _renderingReservations;
 
     public MainForm(BookingController controller, SimulatedFaults? faults, bool demo)
     {
@@ -53,9 +58,11 @@ internal sealed class MainForm : Form
         _controller.Changed += OnControllerChanged;
         _timer.Tick += async (_, _) => await OnTimerAsync();
         Load += async (_, _) => await RunAsync(() => _controller.StartAsync(_lifetime.Token));
-        FormClosing += (_, _) => { _lifetime.Cancel(); _timer.Stop(); _controller.Changed -= OnControllerChanged; };
+        _countdownTimer.Tick += (_, _) => RenderCountdown();
+        FormClosing += (_, _) => { _lifetime.Cancel(); _timer.Stop(); _countdownTimer.Stop(); _controller.Changed -= OnControllerChanged; };
         Render();
         _timer.Start();
+        _countdownTimer.Start();
     }
 
     private Control BuildHeader(bool demo)
@@ -153,25 +160,28 @@ internal sealed class MainForm : Form
         _selectedLabel.Font = Theme.Bold;
         _selectedLabel.ForeColor = Theme.Ink;
         _selectedLabel.Margin = new Padding(0, 10, 16, 0);
-        _hold.Text = "Giữ ghế"; _confirm.Text = "Xác nhận mua"; _cancel.Text = "Hủy giữ"; _refresh.Text = "Làm mới";
+        _hold.Text = "Giữ ghế"; _confirm.Text = "Xác nhận mua (mô phỏng)"; _cancel.Text = "Hủy giữ"; _refresh.Text = "Làm mới";
         foreach (Button b in new[] { _hold, _confirm, _cancel, _refresh }) { b.Width = 130; b.Margin = new Padding(0, 4, 8, 0); }
+        _hold.Width = _cancel.Width = _refresh.Width = 90;
+        _confirm.Width = 195;
         Theme.StyleButton(_hold, true); Theme.StyleButton(_confirm, true); Theme.StyleButton(_cancel, false); Theme.StyleButton(_refresh, false);
         _hold.Click += async (_, _) => await RunAsync(() => _controller.SubmitAsync(BookingAction.Hold, _selectedSeat, _lifetime.Token));
         _confirm.Click += async (_, _) => await RunAsync(() => _controller.SubmitAsync(BookingAction.Confirm, _selectedSeat, _lifetime.Token));
         _cancel.Click += async (_, _) => await RunAsync(() => _controller.SubmitAsync(BookingAction.Cancel, _selectedSeat, _lifetime.Token));
         _refresh.Click += async (_, _) => await RunAsync(() => _controller.RefreshAsync(_lifetime.Token));
 
-        FlowLayoutPanel actions = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.White };
+        FlowLayoutPanel actions = new() { Dock = DockStyle.Fill, WrapContents = true, BackColor = Theme.White };
         actions.Controls.AddRange([_selectedLabel, _hold, _confirm, _cancel, _refresh]);
+        actions.SetFlowBreak(_cancel, true);
         Label legend = new()
         {
-            Text = "AVAILABLE: viền xanh · HELD của tôi: nền xanh · HELD khác: nền sọc · SOLD: xanh đậm · Nhãn cam: lệnh đang gửi/UNKNOWN (chưa xác nhận)",
+            Text = "Giữ ghế mới: 60 giây. Về 0 chờ server giải phóng · HELD khác: nền sọc · SOLD: xanh đậm · Nhãn cam: lệnh đang gửi/UNKNOWN (chưa xác nhận)",
             ForeColor = Theme.Muted, AutoSize = false, Dock = DockStyle.Fill
         };
 
         TableLayoutPanel content = new() { ColumnCount = 1, RowCount = 3, BackColor = Theme.White };
         content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 90));
         content.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
         content.Controls.Add(grid, 0, 0);
         content.Controls.Add(actions, 0, 1);
@@ -181,7 +191,31 @@ internal sealed class MainForm : Form
 
     private Control BuildRightColumn()
     {
-        ConfigureList(_mine, ("Ghế", 50), ("Reservation", 110), ("Trạng thái", 100));
+        ConfigureList(_mine, ("Ghế", 42), ("Reservation", 90), ("Trạng thái", 100), ("Mã vé", 280));
+        _mine.ShowItemToolTips = true;
+        _mine.SelectedIndexChanged += (_, _) => { if (!_renderingReservations) RenderSelectedTicket(); };
+        _copyTicket.Text = "Sao chép mã vé";
+        _copyTicket.Width = 120;
+        _copyTicket.Height = 28;
+        Theme.StyleButton(_copyTicket, false);
+        _copyTicket.Click += (_, _) =>
+        {
+            if (SelectedTicket() is not { } ticket) return;
+            try { Clipboard.SetText(ticket.ToString("D")); SetStatus($"Đã sao chép mã vé {ticket:D}", false); }
+            catch (System.Runtime.InteropServices.ExternalException)
+            { SetStatus("Clipboard đang bận; chọn mã vé bên dưới và nhấn Ctrl+C.", true); }
+        };
+        _ticketId.ReadOnly = true;
+        _ticketId.Dock = DockStyle.Fill;
+        _ticketId.Font = Theme.Mono;
+        _ticketId.AccessibleName = "Mã vé đã phát hành";
+        _ticketId.PlaceholderText = "Chọn vé đã xác nhận để xem và sao chép mã";
+        TableLayoutPanel mineContent = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        mineContent.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        mineContent.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        mineContent.Controls.Add(_mine, 0, 0);
+        _mine.Dock = DockStyle.Fill;
+        mineContent.Controls.Add(_ticketId, 0, 1);
         ConfigureList(_pending, ("Lệnh", 80), ("Ghế", 40), ("RequestId", 80), ("Trạng thái", 100), ("Chi tiết", 260));
         _resolve.Text = "Tra kết quả (GET_RESULT)";
         _resolve.Width = 190;
@@ -192,7 +226,7 @@ internal sealed class MainForm : Form
         TableLayoutPanel column = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Theme.SkyPale };
         column.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
         column.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
-        column.Controls.Add(Card("Giữ ghế của quầy", _mine), 0, 0);
+        column.Controls.Add(Card("Giữ ghế và vé của quầy", mineContent, _copyTicket), 0, 0);
         column.Controls.Add(Card("Lệnh chờ kết quả (pending / UNKNOWN)", _pending, _resolve), 0, 1);
         return column;
     }
@@ -296,11 +330,34 @@ internal sealed class MainForm : Form
         _cancel.Enabled = idle && actions.CanCancel;
         _refresh.Enabled = idle;
 
+        Guid? selectedReservation = _mine.SelectedItems.Count > 0 && _mine.SelectedItems[0].Tag is ReservationReadRow selected
+            ? selected.ReservationId : null;
+        if (_controller.Last is { TicketId: { } latestTicket } latest && latest.RequestId != _shownTicketRequestId &&
+            _controller.MyReservations.FirstOrDefault(r => r.TicketId == latestTicket) is { } sold)
+        {
+            selectedReservation = sold.ReservationId;
+            _shownTicketRequestId = latest.RequestId;
+        }
+        selectedReservation ??= _controller.MyReservations.FirstOrDefault(r => r.TicketId.HasValue)?.ReservationId;
+        _renderingReservations = true;
         _mine.BeginUpdate();
-        _mine.Items.Clear();
-        foreach (ReservationData r in _controller.MyReservations.OrderByDescending(x => x.UpdatedIndex))
-            _mine.Items.Add(new ListViewItem(new string[] { r.SeatNo.ToString(), r.ReservationId.ToString("N")[..8], r.Status.ToString().ToUpperInvariant() }));
-        _mine.EndUpdate();
+        try
+        {
+            _mine.Items.Clear();
+            foreach (ReservationReadRow r in _controller.MyReservations.OrderByDescending(x => x.UpdatedIndex))
+            {
+                var item = new ListViewItem(new string[] { r.SeatNo.ToString(), r.ReservationId.ToString("N")[..8],
+                    r.Status.ToString().ToUpperInvariant(), r.TicketId?.ToString("D") ?? "—" })
+                {
+                    Tag = r,
+                    ToolTipText = $"Reservation: {r.ReservationId:D}" + (r.TicketId is { } ticket ? $"\nMã vé: {ticket:D}" : "")
+                };
+                _mine.Items.Add(item);
+                item.Selected = r.ReservationId == selectedReservation;
+            }
+        }
+        finally { _mine.EndUpdate(); _renderingReservations = false; }
+        RenderSelectedTicket();
 
         IReadOnlyList<PendingItem> pending = _controller.Pending;
         _pending.BeginUpdate();
@@ -317,7 +374,9 @@ internal sealed class MainForm : Form
         if (_controller.LocalError is { } localError)
             SetStatus(localError, true);
         else if (_controller.Last is { } last)
-            SetStatus($"FINAL · ghế {last.SeatNo}: {last.Text} ({last.Code})", !last.Success);
+            SetStatus(last.TicketId is { } ticket
+                ? $"FINAL · ghế {last.SeatNo} · {last.Code} · vé {ticket:D}"
+                : $"FINAL · ghế {last.SeatNo}: {last.Text} ({last.Code})", !last.Success);
         else if (pending.Count > 0)
             SetStatus($"{pending.Count} lệnh chưa có kết quả FINAL — chưa được tính là thành công.", false);
 
@@ -332,5 +391,25 @@ internal sealed class MainForm : Form
             _trace.SelectionStart = _trace.TextLength;
             _trace.ScrollToCaret();
         }
+    }
+
+    private Guid? SelectedTicket() => _mine.SelectedItems.Count > 0 &&
+        _mine.SelectedItems[0].Tag is ReservationReadRow { Status: ReservationStatus.Confirmed, TicketId: { } ticket }
+            ? ticket : null;
+
+    private void RenderCountdown()
+    {
+        if (IsDisposed) return;
+        var cells = _controller.BuildCells();
+        for (int i = 0; i < _tiles.Length; i++) _tiles[i].Bind(cells[i], cells[i].SeatNo == _selectedSeat);
+        _confirm.Enabled = !_controller.Busy && _controller.GetActions(_selectedSeat).CanConfirm;
+    }
+
+    private void RenderSelectedTicket()
+    {
+        Guid? ticket = SelectedTicket();
+        string text = ticket?.ToString("D") ?? "";
+        if (_ticketId.Text != text) _ticketId.Text = text;
+        _copyTicket.Enabled = ticket.HasValue;
     }
 }

@@ -50,21 +50,21 @@ internal static class SqlProbeCases
                 else config[field]=Guid.NewGuid().ToString("D");
                 var before=await database.Snapshot();
                 var result=await suite.Host(config,"--check-sql");
-                HostCases.Require(result.Exit==1,result.ToString());
+                RequireFailure(result,"NodeState DatasetId/NodeId/schema does not match configuration");
                 HostCases.Require(before==await database.Snapshot(),"Rejected probe changed SQL state.");
             });
         await suite.Check("SQL probe never creates a missing database",async()=>
         {
             var name="De6_HostMissing_"+Guid.NewGuid().ToString("N");
             var result=await suite.Host(suite.Configuration(name),"--check-sql");
-            HostCases.Require(result.Exit==1,result.ToString());
+            RequireFailure(result,"SqlError=4060");
             HostCases.Require(Convert.ToInt32(await database.Scalar("SELECT COUNT(*) FROM sys.databases WHERE name='"+name+"'"))==0,"Probe created database.");
         });
         await suite.Check("SQL probe never seeds an empty database",async()=>
         {
             await using var empty=await ProbeDatabase.Create(initialize:false);
             var result=await suite.Host(suite.Configuration(empty.Name),"--check-sql");
-            HostCases.Require(result.Exit==1,result.ToString());
+            RequireFailure(result,"Existing SQL schema version/checksum/tables do not match");
             HostCases.Require(Convert.ToInt32(await empty.Scalar("SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0"))==0,"Probe created tables.");
         });
         await suite.Check("SQL probe accepts a persisted nonzero local log but keeps Host recovering",async()=>
@@ -81,7 +81,7 @@ internal static class SqlProbeCases
             await database.Execute("UPDATE dbo.NodeState SET HeadHash=0x0000000000000000000000000000000000000000000000000000000000000000 WHERE RowId=1");
             var before=await database.Snapshot();
             var result=await suite.Host(suite.Configuration(database.Name),"--check-sql");
-            HostCases.Require(result.Exit==1,result.ToString());
+            RequireFailure(result,"NodeState head hash does not match the local log/seed");
             HostCases.Require(before==await database.Snapshot(),"Probe repaired the head hash.");
         });
         await suite.Check("SQL probe rejects schema checksum mismatch without repairing",async()=>
@@ -89,7 +89,7 @@ internal static class SqlProbeCases
             await database.Execute("EXEC sys.sp_updateextendedproperty @name=N'De6.SchemaChecksum',@value=N'corrupt'");
             var before=await database.Snapshot();
             var result=await suite.Host(suite.Configuration(database.Name),"--check-sql");
-            HostCases.Require(result.Exit==1,result.ToString());
+            RequireFailure(result,"Existing SQL schema version/checksum/tables do not match");
             HostCases.Require(before==await database.Snapshot(),"Probe repaired schema metadata.");
         });
         await using var durability=await ProbeDatabase.Create();
@@ -98,7 +98,7 @@ internal static class SqlProbeCases
             await durability.Execute($"ALTER DATABASE [{durability.Name}] SET DELAYED_DURABILITY=FORCED");
             var before=await durability.Snapshot();
             var result=await suite.Host(suite.Configuration(durability.Name),"--check-sql");
-            HostCases.Require(result.Exit==1,result.ToString());
+            RequireFailure(result,"FORCED or unknown delayed durability");
             HostCases.Require(before==await durability.Snapshot(),"Probe changed authority/data.");
         });
         await using var index=await ProbeDatabase.Create();
@@ -107,10 +107,14 @@ internal static class SqlProbeCases
             await index.Execute("UPDATE dbo.NodeState SET LastAppliedIndex=1 WHERE RowId=1");
             var before=await index.Snapshot();
             var result=await suite.Host(suite.Configuration(index.Name),"--check-sql");
-            HostCases.Require(result.Exit==1,result.ToString());
+            RequireFailure(result,"LastAppliedIndex does not match a contiguous local log");
             HostCases.Require(before==await index.Snapshot(),"Probe changed local index.");
         });
     }
+    private static void RequireFailure(HostResult result,string reason) => HostCases.Require(
+        result.Exit==1 && result.Error.Contains("SQL_STARTUP_PROBE",StringComparison.Ordinal) &&
+        result.Error.Contains(reason,StringComparison.Ordinal),
+        "Probe failed for the wrong reason; expected '"+reason+"'. "+result);
 }
 
 // Only generated names whose CREATE succeeded are ever dropped by this fixture.

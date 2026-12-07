@@ -1,6 +1,6 @@
-# V12 acceptance evidence
+# V13 acceptance evidence
 
-Copy one record per T01-T36 from [V12 section 20](../../docs/De6_Thiet_Ke_Trien_Khai_V12.md). Initial status is NOT RUN. Startup configuration smoke checks are not a substitute for any full business acceptance case.
+Copy one record per T01-T36 from [V13 section 20](../../docs/De6_Thiet_Ke_Trien_Khai_V13.md). Initial status is NOT RUN. Startup configuration smoke checks are not a substitute for any full business acceptance case.
 
 - Case ID/title and invariant(s):
 - Status: NOT RUN / FAIL / PASS, reviewer:

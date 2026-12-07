@@ -7,7 +7,7 @@
   - `src/De6.Booking.Domain/BookingDecisionEngine.cs`, `CommandIdentityValidator.cs`, `ICommandCoordinator.cs`, `CommandCoordinator.cs`
   - `src/De6.Cluster.Replication/IPeerChannel.cs`, `SynchronousReplicaSender.cs`
   - `tests/unit/De6.Domain.UnitTests/`
-- **Tài liệu quy chiếu**: Đặc tả thiết kế [De6_Thiet_Ke_Trien_Khai_V12.md](../De6_Thiet_Ke_Trien_Khai_V12.md) và [Phân công nhóm 9](../team/Phan_Cong_Nhom9.md).
+- **Tài liệu quy chiếu**: Đặc tả thiết kế [De6_Thiet_Ke_Trien_Khai_V13.md](../De6_Thiet_Ke_Trien_Khai_V13.md) và [Phân công nhóm 9](../team/Phan_Cong_Nhom9.md).
 
 ---
 
@@ -76,7 +76,7 @@
    - Gửi lại lệnh cùng `RequestId` và cùng `CommandHash` luôn nhận lại kết quả cũ (kể cả kết quả thất bại nghiệp vụ). Thay đổi dữ liệu trong lệnh với cùng `RequestId` lập tức bị chặn với lỗi `REQUEST_CONFLICT`.
 
 ### 3.2 Giới hạn hệ thống
-- **Nút cổ chai tập trung**: Thông lượng ghi bị giới hạn bởi tốc độ của Single Worker Loop và độ trễ mạng khi đợi Quorum ACK từ backup. Tuy nhiên, với bài toán 10 ghế của 1 chuyến tàu, thiết kế chọn một thứ tự cập nhật và chỉ công bố trạng thái Stable. Mục tiêu nhất quán cần được kiểm tra qua lịch sử gọi/trả và giữ đúng giả thiết authority/fencing của V12; không suy ra một bảo đảm tuyệt đối chỉ từ single worker.
+- **Nút cổ chai tập trung**: Thông lượng ghi bị giới hạn bởi tốc độ của Single Worker Loop và độ trễ mạng khi đợi Quorum ACK từ backup. Tuy nhiên, với bài toán 10 ghế của 1 chuyến tàu, thiết kế chọn một thứ tự cập nhật và chỉ công bố trạng thái Stable. Mục tiêu nhất quán cần được kiểm tra qua lịch sử gọi/trả và giữ đúng giả thiết authority/fencing của V13; không suy ra một bảo đảm tuyệt đối chỉ từ single worker.
 - **Phụ thuộc vào tích hợp đa tiến trình**: Các kiểm chứng hiện tại được thực thi trên môi trường kiểm thử đơn vị độc lập (`De6.Domain.UnitTests`) sử dụng bộ giả lập hợp đồng (`FakePeerChannel`, `FakeBookingStore`). Việc kiểm chứng khả năng chịu lỗi phân vùng mạng thật sự cần được tiến hành tại các Cổng tích hợp G1 và G2.
 
 ---
@@ -155,7 +155,7 @@ Record trên và bảng số lượng dưới đây là snapshot 85 ca trước 
 
 ## 7 Kết luận
 
-Phần việc của **Nguyễn Gia Quân** đã hoàn thành đầy đủ các cam kết cho Tuần 1 và Tuần 2 theo đặc tả V12 và kế hoạch phân công nhóm:
+Phần việc của **Nguyễn Gia Quân** đã hoàn thành đầy đủ các cam kết cho Tuần 1 và Tuần 2 theo đặc tả V13 và kế hoạch phân công nhóm:
 1. Đã cài đặt hoàn chỉnh lõi nghiệp vụ bán vé tàu cao tốc với tính đúng đắn về loại trừ tương hỗ tập trung.
 2. Đã hoàn thiện giao thức gửi nhân bản đồng bộ và cơ chế xác thực biên lai Quorum 2/3 nghiêm ngặt.
 3. Đã sẵn sàng các giao diện hợp đồng (`IPeerChannel`, `ICommandCoordinator`, `IBookingStore`) để bước vào các cổng tích hợp **G1** (Domain + SQL với Huy) và **G2** (Primary + Backup qua TCP với Văn Khoa và Đức An).
@@ -163,7 +163,7 @@ Phần việc của **Nguyễn Gia Quân** đã hoàn thành đầy đủ các c
 ### Tài liệu tham khảo:
 1. ThS. Lê Ngọc Bảo, *Bài giảng Các Hệ Thống Phân Tán*, PTIT HCM (Nội dung 7: Loại trừ tương hỗ; Nội dung 14: Nhất quán và nhân bản).
 2. TS. Nguyễn Xuân Anh (2014), *Giáo trình Các Hệ Thống Phân Tán*, NXB Thông Tin và Truyền Thông.
-3. Nhóm 9 (2026), *Đặc tả thiết kế triển khai mô phỏng bán vé tàu 10 ghế V12*.
+3. Nhóm 9 (2026), *Đặc tả thiết kế triển khai mô phỏng bán vé tàu 10 ghế V13*.
 
 
 ## Cập nhật tích hợp kiến trúc ngày 01/12/2026

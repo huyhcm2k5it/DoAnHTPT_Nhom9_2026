@@ -32,6 +32,7 @@ internal sealed class Checks
         await Run("A4 promotion compares audited prefixes and requires physical fence", PromotionPlanRequiresCompatibleFencedNodes);
         await Run("A4 activation requires exact manifest readback from every participant", ManifestReadbackIsAllOrNothing);
         await Run("A4 activation rejects a manifest for another dataset", ActivationRejectsAnotherDataset);
+        await Run("A4 historical schema manifests remain readable but cannot activate the current binary", HistoricalSchemaCannotActivate);
         await Run("A6 manifest run resumes after partial persistence and completion", ManifestRunResumes);
         await Run("A6 bootstrap checks all three seeds and rejoin refuses divergent suffix", BootstrapAndRejoinAreFailClosed);
         await Run("A6 verified Rejoin clears stale candidate without restarting backup", RejoinIgnoresStaleCandidate);
@@ -52,19 +53,20 @@ internal sealed class Checks
     {
         var control = NewActivePrimary(0);
         var authority = control.Snapshot.AcceptedAuthority!;
-        control.ReportBackupAvailability(authority, 0, false);
+        var stamp = control.CaptureServingAuthority()!.Value;
+        control.ReportBackupAvailability(stamp, 0, false);
         Equal(false, control.CanServe);
         Equal(ServingRole.BackupUnavailable, control.Snapshot.Role);
         Throws<InvalidOperationException>(() => control.EnterSnapshot(0));
         Throws<InvalidOperationException>(() => control.EnterPrimary(authority, 1));
-        control.ReportBackupAvailability(new AcceptedAuthority(authority.Epoch + 1, authority.LeaderId), 0, true);
+        control.ReportBackupAvailability(stamp with { Epoch = stamp.Epoch + 1 }, 0, true);
         Equal(false, control.CanServe);
-        control.ReportBackupAvailability(authority, 1, true);
+        control.ReportBackupAvailability(stamp, 1, true);
         Equal(false, control.CanServe);
-        control.ReportBackupAvailability(authority, 0, true);
+        control.ReportBackupAvailability(stamp, 0, true);
         Equal(true, control.CanServe);
         control.Block("STORAGE_FAULT");
-        control.ReportBackupAvailability(authority, 0, true);
+        control.ReportBackupAvailability(stamp, 0, true);
         Equal(false, control.CanServe);
         return Task.CompletedTask;
     }
@@ -568,7 +570,7 @@ internal sealed class Checks
         var head = SHA256.HashData(BitConverter.GetBytes(index + 100));
         var digest = SHA256.HashData(BitConverter.GetBytes(index + 200));
         return new RecoveryManifest(Guid.NewGuid(), _datasetId, RecoveryRunKind.Promotion,
-            previous, next, participants, 1, index, head, digest,
+            previous, next, participants, StorageSchema.CurrentVersion, index, head, digest,
             "test-fence-reference", "test-operator");
     }
 
@@ -586,7 +588,7 @@ internal sealed class Checks
             digest = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{branch}:digest:{index}"));
             checkpoints.Add(new RecoveryHistoryCheckpoint(index, previous, head, digest));
         }
-        return new VerifiedRecoveryHistory(nodeId, _datasetId, 1, authority, lastIndex,
+        return new VerifiedRecoveryHistory(nodeId, _datasetId, StorageSchema.CurrentVersion, authority, lastIndex,
             head, digest, auditVerified: true, frozen: true, checkpoints);
     }
 
@@ -597,6 +599,22 @@ internal sealed class Checks
         var other = new ClusterControl(3, Guid.NewGuid());
         Throws<UnauthorizedAccessException>(() => other.ApplyVerifiedActivation(Authorization(manifest)));
         Equal(false, other.CanServe);
+        return Task.CompletedTask;
+    }
+
+    private Task HistoricalSchemaCannotActivate()
+    {
+        var manifest = new RecoveryManifest(Guid.NewGuid(), _datasetId, RecoveryRunKind.Bootstrap, null,
+            new AcceptedAuthority(1,3), new[] {1,2,3}, 2, 0, ClusterRecoveryPlanner.SeedHash(_datasetId), new byte[32]);
+        manifest.Validate(); // Historical canonical contents and their hash are still supported.
+        Equal(32, manifest.ComputeHash().Length);
+        var reports = manifest.ParticipantNodeIds.Select(id => new RecoveryManifestReadback(id, manifest,
+            manifest.NewAuthority, 2, 0, manifest.HeadHash, manifest.BusinessDigest, true, true));
+        Throws<InvalidDataException>(() => RecoveryManifestReadbackVerifier.Verify(manifest,reports));
+        var control = NewControl(3);
+        Throws<UnauthorizedAccessException>(() => control.ApplyVerifiedActivation(new RecoveryActivationAuthorization(manifest)));
+        Equal(ServingRole.Recovering, control.Snapshot.Role);
+        Equal(false, control.CanServe);
         return Task.CompletedTask;
     }
 
