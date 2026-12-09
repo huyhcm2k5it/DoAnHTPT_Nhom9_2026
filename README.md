@@ -1,162 +1,255 @@
-# Đồ án HTPT — Nhóm 9
+# 🚆 DE6 — Hệ thống bán vé tàu phân tán
 
-Mô phỏng bán vé một chuyến tàu 10 ghế theo [đặc tả V13](docs/De6_Thiet_Ke_Trien_Khai_V13.md): coordinator tập trung, Bully chọn ứng viên và primary-backup đồng bộ. Repo: [DoAnHTPT_Nhom9_2026](https://github.com/huyhcm2k5it/DoAnHTPT_Nhom9_2026).
+**Đồ án Các hệ thống phân tán, PTIT · Nhóm 9 · Giảng viên: ThS. Lê Ngọc Bảo**
 
-## Trạng thái hiện tại
+Mô phỏng **một chuyến tàu, 10 ghế, ba quầy bán vé và ba server**. Dự án tập trung vào xử lý tương tranh, giao tác, truyền thông tin cậy, nhân bản và phục hồi dữ liệu theo [thiết kế V13](docs/De6_Thiet_Ke_Trien_Khai_V13.md).
 
-Host đã ghép coordinator, transaction SQL, TCP/TLS cho quầy và peer, Bully chọn ứng viên và quy trình phục hồi bằng manifest. Quầy WinForms dùng SDK thật để đăng nhập, đọc mười ghế, HOLD/CONFIRM/CANCEL, lưu pending và tra kết quả. Mỗi Host khởi động ở RECOVERING với quyền phục vụ đóng; cần bootstrap/phục hồi đúng quy trình trước khi bán. FINAL yêu cầu primary và ít nhất một backup lưu bền vững cùng event/result. Bully không tự cấp quyền ghi.
+**C# / .NET 10** &nbsp; **WinForms** &nbsp; **SQL Server** &nbsp; **TCP / TLS**
 
-Hướng dẫn vận hành hiện hành nằm trong [Recovery V13](docs/operations/RECOVERY_V13.md). Kết quả build, unit, SQL, TLS và ba tiến trình Host trên một máy được ghi riêng trong [bằng chứng local](docs/testing/LOCAL_INTEGRATION_EVIDENCE.md). Nghiệm thu ba máy LAN thật vẫn cần record [T01–T36](docs/testing/TEST_MATRIX.md).
+[Bắt đầu](#bắt-đầu) · [Hai giao diện](#hai-giao-diện) · [Chạy ba máy](#chạy-trên-ba-máy) · [Kiểm thử](#kiểm-thử-và-bằng-chứng) · [Tài liệu](#tài-liệu) · [Thành viên](#thành-viên)
 
-Đích triển khai là ba server có ba SQL Server 2022 độc lập và ba quầy A/B/C. Máy kiểm thử Persistence hiện là SQL Server 2025 Express, chưa xác nhận riêng trên engine 2022; build và chạy kiểm tra bộ khung hiện tại không cần cơ sở dữ liệu.
+---
 
-Hướng dẫn phần Huy: [chạy H1–H4 và xem database trong SSMS](docs/implementation/HUY_WEEK1_RUNBOOK.md), [oracle/rebuild tuần 2](docs/implementation/HUY_WEEK2_RUNBOOK.md), và [hồ sơ hoàn tất H1–H6 kèm kết quả kiểm chứng](docs/implementation/HUY_COMPLETION_RECORD.md). SQL test riêng: `scripts/test-huy-sql.ps1`.
+## Tổng quan
 
-## Bản sửa V13 — 07/12/2026
+| Nội dung | Phạm vi triển khai |
+| :--- | :--- |
+| Nghiệp vụ | Chọn ghế, giữ chỗ, xác nhận mua mô phỏng, hủy giữ và tra mã vé |
+| Thời hạn giữ | **60 giây** cho HOLD mới; server lưu deadline, retry/restart không gia hạn |
+| Cụm dữ liệu | Ba Host; mỗi Host dùng SQL trên chính máy đó |
+| Điều phối | Một Primary phục vụ ghi; các Backup nhận bản sao |
+| Thành công bền vững | Chỉ công bố **FINAL** khi Primary và ít nhất một Backup cùng lưu event/result |
+| Phục hồi | Bully chọn ứng viên; operator kiểm fencing, lịch sử và manifest trước khi cấp quyền |
+| Giao diện | Quầy bán vé WinForms và dashboard giám sát/kiểm thử |
 
-Giữ ghế mới **60 giây**; hết hạn được primary ghi/nhân bản thành EXPIRED. CONFIRM quá hạn không phát vé; countdown client không tự giải phóng. MainForm hiển thị full TicketId, sao chép và tra lại từ server sau restart. Lỗi completion cũ phá Maintenance được chặn bằng serving generation; SQL startup có retry SELECT-only hữu hạn, không retry mutation.
+**Ba cơ chế trọng tâm:** điều phối tập trung, bầu chọn Bully và nhân bản Primary–Backup đồng bộ. SQL transaction, TLS, RequestId và log hỗ trợ triển khai, kiểm chứng những nội dung này.
 
-**Binary mới cần schema3.** Database LAN đang dùng chưa được nâng trong lượt sửa code; thực hiện backup, dừng Host cũ và nâng đồng bộ theo [Recovery V13](docs/operations/RECOVERY_V13.md) trước khi chạy. Không reset data hoặc dùng seed Bootstrap để thay recovery. Event/result v1 và legacy holds NULL được giữ nguyên.
+### Luồng bán vé
 
-Kết quả cụ thể: [kiểm chứng bản sửa](docs/testing/V13_VERIFICATION.md). [Word V13](docs/De6_Thiet_Ke_Trien_Khai_V13.docx) · [PDF V13](docs/De6_Thiet_Ke_Trien_Khai_V13.pdf). Còn nghiệm thu ba laptop thật; hardening ngoài ba lỗi được ghi tại thiết kế mục15.3.
-
-Lượt rà sâu màn giám sát và các luồng SQL/TLS/tương tranh, bán hết10ghế, HOLD qua đổi Primary, hủy/cleanup và MainForm: [kết quả và cách chạy lại](docs/testing/ALL_FLOWS_REVIEW_2026-12-07.md). Có sửa độ ổn định của harness/status observation và hiển thị bước LAN; không đổi ba thuật toán chính hoặc deadline giữ60giây.
-
-## Chuẩn bị và kiểm tra nhanh
-
-Dùng Windows, PowerShell và .NET SDK **10.x**. `global.json` đặt mốc `10.0.100`, `rollForward=latestFeature`, không dùng prerelease; môi trường kiểm chứng bộ khung dùng **10.0.404**. Không cần cài SDK toàn máy nếu đã có bản cục bộ tại `.tools/dotnet/dotnet.exe`. Các script tìm `dotnet` trong PATH trước, rồi dùng đường dẫn cục bộ này. Thư mục `.tools/` không đưa vào Git. Chạy từ thư mục repo:
-
-```powershell
-# Kiểm tra SDK đang có; hoặc dùng .\.tools\dotnet\dotnet.exe --info
-dotnet --info
-.\scripts\build.ps1
-.\scripts\test.ps1
-
-.\scripts\start-server.ps1 -NodeId 1 -Check
-.\scripts\start-server.ps1 -NodeId 2 -Check
-.\scripts\start-server.ps1 -NodeId 3 -Check
-.\scripts\start-client.ps1 -ClientId 1 -Check
-.\scripts\start-client.ps1 -ClientId 2 -Check
-.\scripts\start-client.ps1 -ClientId 3 -Check
+```mermaid
+flowchart LR
+    A[Ghế AVAILABLE] -->|HOLD| H[Giữ chỗ HELD · 60 giây]
+    H -->|CONFIRM trước hạn| S[Ghế SOLD · cấp TicketId]
+    H -->|CANCEL| C[Lưu lịch sử CANCELLED]
+    H -->|EXPIRE tại server| E[Lưu lịch sử EXPIRED]
+    C --> A
+    E --> A
+    S --> V[Tra lại mã vé theo quầy]
 ```
 
-`test.ps1` build solution rồi chạy smoke, Control/Election và Domain harness. Đây là các executable harness, không được `dotnet test` tự khám phá. `test-huy-sql.ps1` kiểm tra Persistence/Host trên SQL Server thật bằng các database tạm. `-Check` xác minh cấu hình rồi thoát, không mở giao diện hoặc tạo dịch vụ bán vé. Mỗi script trả exit code để phát hiện lỗi. Nếu chưa có SDK ở cả PATH lẫn `.tools/dotnet/`, cài/giải nén SDK .NET 10 tương thích trước khi chạy; script không tự cài phần mềm hay đổi execution policy.
+- **Hủy giữ** giải phóng lượt giữ chưa mua. Vé đã bán được giữ nguyên.
+- Countdown về 0 chờ server công bố trạng thái; client không tự mở ghế.
+- Timeout hoặc mất phản hồi có thể dẫn tới **UNKNOWN**. Quầy giữ RequestId và tra lại kết quả.
+- `CONFIRM` mô phỏng chốt bán tại quầy. Chuyển tiền thật, hoàn tiền, nhiều chuyến/chặng và QR soát vé nằm ngoài phạm vi hiện tại.
 
-Mở từng terminal riêng để quan sát tiến trình:
+## Bắt đầu
+
+### 1. Chuẩn bị môi trường
+
+| Thành phần | Khi nào cần |
+| :--- | :--- |
+| Windows và PowerShell | Chạy ứng dụng WinForms và các script dự án |
+| .NET SDK 10.x | Build và chạy mã nguồn; môi trường đã kiểm dùng **10.0.404** |
+| SQL Server Database Engine | Mỗi máy chạy Host có một SQL local; bộ demo Agent dùng instance `SQLEXPRESS` |
+| SSMS | Xem dữ liệu và kết quả SQL; SSMS là công cụ quản trị, không thay Database Engine |
+
+Máy chỉ mở quầy bán vé kết nối tới cụm qua TCP/TLS, không cần SQL local. Bộ kiểm thử SQL đã chạy trên **SQL Server 2025 Express**; chưa xác nhận riêng trên engine 2022.
+
+Chạy các lệnh từ thư mục gốc repository. Script tìm `dotnet` trên PATH, rồi dùng `.tools/dotnet/dotnet.exe` nếu có. `global.json` chọn .NET 10 với `rollForward=latestFeature`.
+
+Nếu dùng SDK cục bộ, đặt môi trường cho terminal trước khi mở Dashboard/Agent:
 
 ```powershell
-.\scripts\start-server.ps1 -NodeId 1
-.\scripts\start-server.ps1 -NodeId 2
-.\scripts\start-server.ps1 -NodeId 3
-.\scripts\start-client.ps1 -ClientId 1
-.\scripts\start-client.ps1 -ClientId 2
-.\scripts\start-client.ps1 -ClientId 3
+$env:DOTNET_ROOT = (Resolve-Path .tools/dotnet).Path
+$env:PATH = "$env:DOTNET_ROOT;$env:PATH"
 ```
-
-Chạy đúng lệnh NodeId/ClientId tương ứng trên từng máy. Script mặc định đọc config/lan và tự lấy file TLS secrets cùng thư mục. Khi đủ IP, TLS và SQL, khởi động ba Host rồi chạy recovery Bootstrap theo config/lan/README.md.
-
-## Nếu PowerShell chặn file script
-
-Không cần đổi chính sách bảo mật để kiểm tra bộ khung. Từ thư mục repo, có thể chạy trực tiếp CLI (cần `dotnet` trên PATH; nếu dùng SDK cục bộ thì thay `dotnet` bằng `& .\.tools\dotnet\dotnet.exe`):
 
 ```powershell
-dotnet restore DoAnHTPT_Nhom9_2026.sln --configfile scripts/nuget-template.config
-dotnet build DoAnHTPT_Nhom9_2026.sln --no-restore
-dotnet run --project tests/De6.Template.SmokeTests --no-restore
-dotnet run --project src/De6.Server.Host --no-restore -- --config config/lan/s1.json --check
-dotnet run --project src/De6.Client.WinForms --no-restore -- --config config/lan/c1.json --check
+# Build Release
+./scripts/build.ps1 -Configuration Release
+
+# Build và chạy smoke/unit; không cần SQL cho nhóm kiểm tra này
+./scripts/test.ps1 -Configuration Release
+
+# Kiểm tra cấu hình S1/C1 rồi thoát
+./scripts/start-server.ps1 -NodeId 1 -Check -Configuration Release -NoBuild
+./scripts/start-client.ps1 -ClientId 1 -Check -Configuration Release -NoBuild
 ```
 
-## Cấu trúc thư mục
+> **Trước khi chạy cụm V13:** binary yêu cầu **schema3**. Sao lưu và nâng đồng bộ theo [runbook migration/recovery](docs/operations/RECOVERY_V13.md). Host startup chỉ kiểm tra SQL, không tự migration. Giữ nguyên dữ liệu và hoàn tất recovery đang dở bằng phiên bản phù hợp trước khi nâng.
+
+### 2. Mở ứng dụng
+
+Sau khi build Release:
+
+```powershell
+# Quầy C1, tài khoản A — mở cửa sổ đăng nhập
+./scripts/start-client.ps1 -ClientId 1 -Configuration Release -NoBuild
+
+# Màn giám sát và kiểm thử
+./scripts/start-dashboard.ps1 -NoBuild
+```
+
+Mở được cửa sổ đăng nhập chưa có nghĩa cụm đã sẵn sàng bán vé. Client cần cấu hình, server pins, tài khoản quầy và Primary có quyền phục vụ. Thông tin đăng nhập được cấp qua bộ cấu hình cục bộ của nhóm.
+
+## Hai giao diện
+
+| Giao diện | Chức năng | Hướng dẫn |
+| :--- | :--- | :--- |
+| **Quầy bán vé** | Đăng nhập; sơ đồ 10 ghế; giữ/hủy/xác nhận mua; countdown; pending và tra lại TicketId | [Luồng client](src/De6.Client.WinForms/README.md) |
+| **Giám sát và kiểm thử** | Vai trò/SQL/epoch/K của S1–S3; các bước kiểm thử; PASS/FAIL/BLOCKED; báo cáo bằng chứng | [Dashboard Local](docs/operations/DEMO_CONTROL_LOCAL.md), [Dashboard LAN](docs/operations/DEMO_CONTROL_LAN.md) |
+
+Dashboard có hai tab **Local · một máy** và **LAN · ba máy**. Ở tab LAN:
+
+- **Cụm hiện tại · chỉ theo dõi:** xem trạng thái; ngắt theo dõi giữ Host chạy.
+- **Bộ demo LAN · điều khiển qua agent:** chạy ca có gây lỗi, đối soát và phục hồi. Mỗi ca tạo database thử riêng trên từng máy, giữ nguyên database trước đó.
+
+**10 ca chính đã được kiểm chứng:** `T07`, `T08`, `T10`, `T11`, `T16`, `T17`, `T18`, `T20`, `T22`, `T29`.
+
+Phần đo hiệu năng/P01 đang phát triển và đã tạm dừng theo yêu cầu; chưa được nghiệm thu, commit hoặc đưa vào các kết quả kiểm chứng bên dưới.
+
+<details>
+<summary><strong>Xem ảnh giao diện đã kiểm thử</strong></summary>
+
+**Quầy bán vé — tra lại cùng mã vé sau khi mở client mới**
+
+![Quầy bán vé WinForms với TicketId lấy lại từ server](docs/testing/evidence/v13/05-ticket-after-client-restart.png)
+
+**Dashboard — kết quả T17 qua ba Agent trên loopback**
+
+![Dashboard LAN với kết quả T17 và trạng thái ba node](docs/testing/evidence/v13-followup/dashboard-lan-pass.png)
+
+Ảnh lấy từ fixture SQL/TLS thật trên một máy. Đây là bằng chứng giao diện và giao thức, chưa phải nghiệm thu ba laptop vật lý.
+
+</details>
+
+## Chạy trên ba máy
+
+| Máy | Host | SQL local theo cấu hình nhóm | Quầy |
+| :--- | :--- | :--- | :--- |
+| Máy 1 — Huy | S1 / NodeId 1 | `de6_S1` | C1 / A |
+| Máy 2 — Văn Khoa | S2 / NodeId 2 | `de6_S2` | C2 / B |
+| Máy 3 — Gia Quân | S3 / NodeId 3 | `De6_Lan_S3` | C3 / C |
+
+Tên database được đọc từ `config/lan/s*.json`; kiểm tra file của từng máy trước khi chạy. Các IP ghi trong repository là cấu hình tại thời điểm chuẩn bị, **không phải IP cố định**. Khi đổi mạng/IP, endpoint và SAN/pin chứng thư phải được provision đồng bộ theo [hướng dẫn LAN](config/lan/README.md).
+
+### Khởi động theo vai
+
+Sau khi đã chuẩn bị SQL/schema3, TLS và cấu hình, mỗi máy mở terminal riêng. Ví dụ **máy S1**:
+
+```powershell
+# Terminal 1: chạy Host S1
+./scripts/start-server.ps1 -NodeId 1 -ConfigPath config/lan/s1.json -Configuration Release -NoBuild
+
+# Terminal 2: mở quầy C1
+./scripts/start-client.ps1 -ClientId 1 -ConfigPath config/lan/c1.json -Configuration Release -NoBuild
+```
+
+Máy S2 dùng `NodeId 2`, `ClientId 2`, `s2.json`/`c2.json`; máy S3 dùng các giá trị tương ứng là `3`. Mỗi máy chạy đúng Host của mình.
+
+1. Kiểm IP, firewall, SAN/pin, giờ hệ điều hành và cùng bản build.
+2. Khởi động ba Host. Mọi Host boot ở **RECOVERING**, quyền bán vé đóng.
+3. Chạy bootstrap/recovery phù hợp theo [runbook V13](docs/operations/RECOVERY_V13.md). Bootstrap chỉ dành cho dataset mới đã được xác minh.
+4. Xác nhận một Primary READY, các Backup đủ điều kiện; sau đó đăng nhập các quầy.
+
+| Kết nối | Cổng trong cấu hình LAN |
+| :--- | :--- |
+| Quầy → Host | TCP/TLS **9001** |
+| Host ↔ Host và operator | TCP/TLS **9100** |
+| Agent kiểm thử | TCP/TLS **9200**, khi dùng bộ demo LAN |
+| Host → SQL | SQL local trên chính máy Host |
+
+Dashboard là tiến trình độc lập với Host. Dừng Host S3 thì dashboard trên cùng laptop vẫn chạy; tắt cả laptop S3 thì dashboard đó cũng tắt. Khi thử tắt máy 3, đặt dashboard trên máy còn hoạt động hoặc máy thứ tư. Primary hiện hành có thể thay đổi sau phục hồi.
+
+## Kiểm thử và bằng chứng
+
+| Phạm vi | Lệnh hoặc tài liệu |
+| :--- | :--- |
+| Build, smoke và unit | `./scripts/test.ps1 -Configuration Release` |
+| SQL thật, expiry, migration, Host probes | `./scripts/test-huy-sql.ps1 -Configuration Release` |
+| Giám sát/điều khiển qua ba Agent | [Kịch bản dashboard LAN](docs/operations/DEMO_CONTROL_LAN.md) |
+| Bản sửa V13 ban đầu | [V13 verification](docs/testing/V13_VERIFICATION.md) |
+| Rà toàn bộ luồng và hai giao diện | [Báo cáo ngày 07/12/2026](docs/testing/ALL_FLOWS_REVIEW_2026-12-07.md) |
+| Nghiệm thu ba laptop | [Ma trận kiểm thử](docs/testing/TEST_MATRIX.md), [mẫu ghi kết quả](docs/testing/TEST_RECORD_TEMPLATE.md) |
+
+Các test là **executable harness**, chạy bằng script/`dotnet run`; `dotnet test` không tự khám phá các harness này. SQL integration cần quyền tạo database fixture trên instance phát triển. Kết quả test trả exit code và được lưu theo đúng phạm vi.
+
+### Kết quả đã ghi nhận
+
+Theo [hồ sơ rà ngày 07/12/2026](docs/testing/ALL_FLOWS_REVIEW_2026-12-07.md):
+
+| Nhóm | Kết quả |
+| :--- | :--- |
+| Release và smoke/unit | Build 0 warning/error; **12/12 harness PASS** |
+| SQL và truyền thông | Full SQL, migration, expiry races PASS; framing **30/30**, TLS K2 **4/4** |
+| Quầy bán vé | **45 kiểm tra PASS** với SDK/TLS/SQL thật |
+| Dashboard | Local **8/8**, LAN **8/8** kiểm tra PASS |
+| Tương tranh/nghiệp vụ | Ba quầy tranh một ghế, CONFIRM/CANCEL tranh nhau, bán hết đúng 10 vé đã kiểm chứng |
+| Phục hồi | **4/4 regression PASS**; HOLD qua đổi Primary giữ nguyên deadline và identity |
+| Ba laptop LAN thực | **Còn nghiệm thu riêng**, không suy ra từ ba process hoặc ba IP loopback |
+
+Chi tiết từng lượt FAIL/BLOCKED, sửa lỗi harness và kiểm tra cleanup được giữ trong báo cáo; số lượng assertion không thay thế số ca nghiệp vụ đã nghiệm thu. Các hạn chế hardening còn lại được ghi tại mục 15.3 của [thiết kế V13](docs/De6_Thiet_Ke_Trien_Khai_V13.md).
+
+## Kiến trúc và mã nguồn
 
 ```text
-DoAnHTPT_Nhom9_2026/
-├── src/
-│   ├── De6.Contracts/            # DTO, ID, cấu hình, canonical bytes dùng chung
-│   ├── De6.Transport.Tcp/        # TCP/TLS, framing, kết nối và dispatcher
-│   ├── De6.Booking.Domain/       # Quyết định nghiệp vụ và coordinator
-│   ├── De6.Booking.Persistence/  # SQL Apply, snapshot, log và projection
-│   ├── De6.Cluster.Election/     # Bully chọn ứng viên
-│   ├── De6.Cluster.Replication/  # APPEND_APPLY, ACK, catch-up/replay
-│   ├── De6.Cluster.Control/      # Authority gate, fencing, manifest, recovery
-│   ├── De6.Server.Host/          # Composition root và vòng đời server
-│   ├── De6.Client.Sdk/           # Routing, retry, pending và reconnect
-│   └── De6.Client.WinForms/      # Giao diện 10 ghế và trạng thái quầy
-├── tests/
-│   ├── De6.Template.SmokeTests/  # Harness kiểm tra bộ khung, chạy bằng test.ps1
-│   ├── unit/                    # Khu vực test đơn vị dự kiến
-│   ├── integration/             # Khu vực test SQL/đa tiến trình dự kiến
-│   └── fault-injection/         # Khu vực test điểm lỗi dự kiến
-├── scripts/                     # Build, test, start-server, start-client
-├── config/
-│   └── lan/                     # Ba máy LAN, mỗi máy một server và database
-├── database/
-│   ├── schema/                  # Hợp đồng schema3, nâng qua migration
-│   ├── migrations/              # Migration có phiên bản tương lai
-│   ├── seed/                    # Seed dataset dùng chung tương lai
-│   └── oracle/                  # Truy vấn chứng minh bất biến tương lai
-├── docs/
-│   ├── team/                    # Phân công và quy trình Git
-│   ├── testing/                 # Ma trận và mẫu ghi bằng chứng
-│   ├── report/                  # Năm phần lý thuyết gắn với code của từng người
-│   └── validation/              # Kiểm tra mô hình thiết kế, không thay test triển khai
-├── .github/workflows/           # CI Windows: build + smoke, không deploy
-├── .tools/                      # SDK cục bộ, không commit
-├── global.json                  # Khóa SDK .NET 10
-├── Directory.Build.props        # Thuộc tính build dùng chung
-└── DoAnHTPT_Nhom9_2026.sln       # Solution
+Quầy WinForms
+  └─ Client.Sdk: đăng nhập, routing, pending, retry cùng RequestId
+       └─ TCP/TLS → Primary hiện hành
+            └─ Coordinator → SQL Apply cục bộ → Replication → Backup SQL
+                 └─ Công bố Stable / FINAL sau đủ điều kiện bền vững
+
+Bully + Cluster.Control + operator recovery
+  └─ Chọn ứng viên, fencing, đối soát lịch sử, manifest và rejoin
 ```
 
-Các thư mục module có hướng dẫn sở hữu và liên kết thiết kế V13. SQL/schema3 và các bộ kiểm thử đã triển khai có kết quả riêng trong hồ sơ kiểm chứng; sự tồn tại một thư mục hoặc CI smoke không thay cho nghiệm thu LAN. Tài liệu V11 giữ để tham khảo lịch sử; triển khai theo V13 và `APPEND_APPLY`, không ghép PREPARED/COMMITTED của V11.
+| Thư mục | Nội dung |
+| :--- | :--- |
+| `src/De6.Contracts` | DTO, canonical bytes/hash, định danh và schema version |
+| `src/De6.Booking.Domain` | Nghiệp vụ, coordinator, dedup và quy tắc hết hạn |
+| `src/De6.Booking.Persistence` | SQL transaction, log/result, snapshot, migration, oracle/replay |
+| `src/De6.Cluster.*` | Bully, replication và authority/recovery |
+| `src/De6.Transport.Tcp` | Framing, TCP/TLS và xác thực kết nối |
+| `src/De6.Server.Host` | Ghép module và vòng đời server |
+| `src/De6.Client.*` | SDK, giao diện WinForms và mô phỏng client |
+| `src/De6.Demo.*` | Dashboard, Agent, Worker và kịch bản kiểm thử |
+| `database/` | Migration, seed, schema và oracle |
+| `tests/` | Smoke, unit, integration và bằng chứng kiểm thử |
+| `scripts/`, `config/lan/` | Build, chạy/test và cấu hình ba máy |
+| `docs/` | Thiết kế, vận hành, kiểm thử, phân công và báo cáo |
 
-## Cấu hình LAN
+Seed, event/result và hash lịch sử được bảo toàn khi nâng V13. FINAL khác LocalApplied; Bully chọn ứng viên khác với cấp quyền Primary. Các ranh giới này được giải thích trong thiết kế và kiểm tra bằng log/SQL.
 
-| Môi trường | Server | Client | Điều cần giữ |
-| --- | --- | --- | --- |
-| LAN | `config/lan/`; ba IP máy thật, mỗi server client 9001 và peer 9100 | Danh sách ba endpoint theo IP thật | Sửa IP mẫu trước dùng; không dùng loopback để nối máy khác |
+## Tài liệu
 
-Ba máy LAN chạy S1/de6_S1, S2/de6_S2 và S3/De6_Lan_S3. IP lần lượt là 10.251.30.123, 10.251.30.127 (Khoa) và 10.251.30.125 (Quân). Mỗi máy có thể mở quầy C1/A, C2/B hoặc C3/C tương ứng. Host kết nối SQL trên cùng máy, còn client/peer dùng TLS qua LAN. Xem config/lan/README.md để cài đặt và phân phối bộ TLS chung khớp các IP này trước khi khởi động cụm.
+| Bạn cần | Đọc tại đây |
+| :--- | :--- |
+| Thiết kế hiện hành | [Markdown V13](docs/De6_Thiet_Ke_Trien_Khai_V13.md), [Word](docs/De6_Thiet_Ke_Trien_Khai_V13.docx), [PDF](docs/De6_Thiet_Ke_Trien_Khai_V13.pdf) |
+| Cài đặt và chạy LAN | [Cấu hình LAN](config/lan/README.md), [migration/recovery V13](docs/operations/RECOVERY_V13.md) |
+| SQL của Huy | [Tuần 1](docs/implementation/HUY_WEEK1_RUNBOOK.md), [tuần 2](docs/implementation/HUY_WEEK2_RUNBOOK.md), [hồ sơ H1–H6](docs/implementation/HUY_COMPLETION_RECORD.md) |
+| Phân công nhóm | [Chi tiết bốn thành viên](docs/team/Phan_Cong_Nhom9.md), [bản Word](docs/team/Phan_Cong_Nhiem_Vu_Nhom9_4_Thanh_Vien.docx) |
+| Quy trình tích hợp | [Git workflow](docs/team/Git_Workflow.md) |
+| Lý thuyết gắn với code | [Huy](docs/report/01_huy_giao_tac.md), [Gia Quân](docs/report/02_gia_quan_loai_tru.md), [Đức An](docs/report/03_duc_an_bully.md), [Văn Khoa](docs/report/05_van_khoa_truyen_thong.md) |
+| Nhân bản và phục hồi | [Phần báo cáo chung](docs/report/04_primary_backup_phuc_hoi.md) |
 
-## Thành viên và quy tắc tích hợp
+## Thành viên
 
-| Người | Phần chính | Nhánh |
-| --- | --- | --- |
-| Huy | SQL/Persistence, oracle; điều phối tích hợp | `feature/huy-database` |
-| Gia Quân | Domain, coordinator và dedup | `feature/gia-quan-domain` |
-| Đức An | Bully, Cluster.Control và quyền phục vụ | `feature/duc-an-election` |
-| Văn Khoa | Client.Sdk, pending và WinForms | `feature/van-khoa-client` |
+| Thành viên | Phần phụ trách | Nội dung học gắn với phần làm |
+| :--- | :--- | :--- |
+| **Hoàng Phú Huy** | SQL/Persistence, Apply, receiver, oracle và tích hợp | Giao tác, tương tranh, lưu bền vững |
+| **Nguyễn Gia Quân** | Domain/Contracts, coordinator, dedup và replication sender | Loại trừ tập trung, nhất quán và nhân bản |
+| **Nguyễn Kì Đức An** | Bully, Cluster.Control, recovery và peer identity | Bầu cử, quyền phục vụ và chịu lỗi |
+| **Đào Văn Khoa** | SDK, pending/reconnect, WinForms và framing TCP | Truyền thông, định danh và client tin cậy |
 
-**Bốn thành viên hiện tại đều trực tiếp viết code, test và bàn giao phần của mình.** Không ai chỉ làm báo cáo, QA hay tích hợp. Huy phụ trách SQL/Apply và receiver; Gia Quân phụ trách Domain/Contracts và sender; Đức An phụ trách Bully, Control và xác thực peer; Văn Khoa phụ trách SDK/UI, framing TCP và kết nối client. Mỗi người bàn giao luồng chức năng, test, reviewer và phần lý thuyết gắn với code.
+Mỗi thành viên có phần code, kiểm thử và lý thuyết để trình bày. Cả nhóm cùng nắm luồng coordinator, Bully và Primary–Backup. Đối chiếu bài giảng thầy Bảo và phạm vi PTIT trong thiết kế; CLO/rubric đúng lớp cần lấy từ đề cương chính thức.
 
-Mỗi người tạo PR từ nhánh feature vào `develop`, được reviewer module liên quan duyệt sau build/smoke và test có bằng chứng. `main` chỉ nhận PR phát hành từ `develop` sau các cổng nghiệm thu. Không push thẳng `main`; không tự sửa hợp đồng chung ở một module. Nếu remote chưa có `develop`, trưởng nhóm phải công bố nhánh này trước khi thành viên checkout. Xem [quy trình Git](docs/team/Git_Workflow.md) để có lệnh đầy đủ.
+## Quy tắc làm việc
 
+- Nhánh chức năng → PR vào **`develop`**; phát hành từ `develop` sang `main` sau nghiệm thu.
+- Thay đổi DTO/canonical bytes/schema đi cùng thiết kế, test và review liên quan.
+- Giữ `.tools/`, `data/`, `.review/`, file secrets và private key ngoài Git. Chia sẻ bằng chứng đã lọc.
+- Khi có lỗi, lưu FAIL/BLOCKED cùng log/checkpoint; chỉ công bố kết quả theo bằng chứng thực chạy.
 
-Mỗi người đồng thời phụ trách lý thuyết gắn với code và demo: Huy — ACID/tương tranh (ND11; sách Nguyễn Xuân Anh 2014 mục 2.5/2.5.1/2.5.3, tr. 74–77); Gia Quân — loại trừ tập trung và primary-backup (ND7/ND14; mục 2.3.3.1, tr. 56–57 và 2.8.5.2, tr. 106–107); Đức An — Bully và phục hồi (ND7/ND12; mục 2.3.5.1, tr. 59 và 2.6.6, tr. 88); Văn Khoa — RPC/định danh/khách-chủ tin cậy (ND2/ND12; mục 2.1.2, tr. 25–29; 2.2.1, tr. 34; 2.6.3, tr. 82–84). Số trang là trang in trong sách đã đối chiếu. Mỗi phần bảo vệ trình bày giả thiết, các bước, bất biến, giới hạn, trace và demo module mình code. Cả bốn cùng hiểu coordinator, Bully và primary-backup. Xem [phân công](docs/team/Phan_Cong_Nhom9.md).
+---
 
-## Bàn giao và nghiệm thu
-
-[Phân công chi tiết](docs/team/Phan_Cong_Nhom9.md) nêu đầu vào/đầu ra, 6 bước mỗi người, reviewer và Definition of Done từng module. Thứ tự tích hợp là G0 hợp đồng → G1 Domain/SQL/coordinator → G2 primary+backup thật → G3 ba node → G4 recovery/client/lỗi → G5 báo cáo và demo. G1 không đủ để tuyên bố FINAL hoặc chịu lỗi.
-
-Bản Word phân công bốn thành viên, chia theo hai tuần và ghi rõ đầu việc, file/API, cách tự kiểm, bàn giao, reviewer và lý thuyết nằm tại [Phân công nhiệm vụ nhóm 9](docs/team/Phan_Cong_Nhiem_Vu_Nhom9_4_Thanh_Vien.docx). Bản Markdown có cùng nội dung chi tiết tại [docs/team/Phan_Cong_Nhom9.md](docs/team/Phan_Cong_Nhom9.md).
-
-Mỗi module chỉ hoàn tất khi build được, hợp đồng V13 thống nhất, có test/oracle phù hợp và được reviewer xác nhận. Từng mã [T01–T36](docs/testing/TEST_MATRIX.md) phải có [record bằng chứng](docs/testing/TEST_RECORD_TEMPLATE.md): commit SHA, dataset, cấu hình, log ba node, SQL oracle và sự khác nhau giữa LocalApplied, Stable, FINAL. Tất cả test nghiệp vụ trong ma trận bắt đầu ở trạng thái **CHƯA CHẠY**; CI smoke thành công không đổi trạng thái này.
-
-## Báo cáo lý thuyết gắn với code
-
-Các phần lý thuyết và phụ lục tích hợp theo ND2/ND7/ND10/ND11/ND12/ND14 nằm trong các file dưới đây. Mỗi thành viên cần phân biệt nội dung khung còn phải hoàn thiện với record thực nghiệm đã chạy trong bằng chứng local.
-
-- Huy: [file báo cáo riêng](docs/report/01_huy_giao_tac.md).
-- Gia Quân: [file báo cáo riêng](docs/report/02_gia_quan_loai_tru.md).
-- Đức An: [file báo cáo riêng](docs/report/03_duc_an_bully.md).
-- Huy, Gia Quân và Đức An: [khung báo cáo primary-backup và phục hồi](docs/report/04_primary_backup_phuc_hoi.md).
-- Văn Khoa: [file báo cáo riêng](docs/report/05_van_khoa_truyen_thong.md).
-
-
-## Nền tảng độ tin cậy ngày 01/12/2026
-
-- Heartbeat từng peer chạy độc lập với vòng phát hiện lỗi. Peer mất mạng không chặn peer khỏe; vẫn giữ điều kiện fence/đối soát khi chuyển primary.
-- BookingCommandCodec dùng chung giữa Contracts, Host và pending SDK. Identity/hash phải khớp payload cả khi lưu mới và mở lại pending v1.
-- GET_RESULT gửi CommandHash, FINAL lookup phải kèm hash khớp. ID dùng lại với command khác báo REQUEST_CONFLICT và giữ pending để điều tra. Nâng Host/SDK cùng build; BusinessResult v1 và dữ liệu SQL giữ nguyên.
-- Sau UNKNOWN, một worker đối soát đúng event với backoff có trần và jitter. Receipt sai không mở gate, conflict/freeze/đổi authority dừng quyền đối soát cũ. Log và status có số liệu hàng đợi/đối soát.
-
-Bộ hồi quy L01–L06 và kiểm tra lịch sử nghiệp vụ hữu hạn bổ sung cho ma trận LAN. Xem [V13 mục 20.1](docs/De6_Thiet_Ke_Trien_Khai_V13.md#201-kiểm-thử-hồi-quy-bổ-sung-khi-rà-kiến-trúc) và [record chạy thực](docs/testing/LOCAL_INTEGRATION_EVIDENCE.md). Các điều chỉnh hỗ trợ định danh, tiến trình/luồng, giao tác, chịu lỗi và nhân bản trong môn; ba cơ chế trọng tâm giữ nguyên.
+**Mục tiêu của đồ án:** giải thích được vì sao không bán trùng, khi nào được trả FINAL và cách phục hồi dữ liệu sau lỗi, bằng mã nguồn cùng bằng chứng kiểm thử.
