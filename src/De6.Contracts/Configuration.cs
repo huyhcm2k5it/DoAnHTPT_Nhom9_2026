@@ -62,8 +62,6 @@ public static class ConfigurationValidator
                 errors.Add($"S{node.NodeId}: Host must be an explicit IP address.");
             if (node.TlsName is not null && node.TlsName != $"de6-lan-s{node.NodeId}")
                 errors.Add($"S{node.NodeId}: TLS name must match its stable node identity.");
-            if (node.TlsName is not null && node.TlsName != $"de6-lan-s{node.NodeId}")
-                errors.Add($"S{node.NodeId}: TLS name must match its stable node identity.");
             foreach (var port in new[] { node.ClientPort, node.PeerPort })
             {
                 if (port is < 1 or > 65535) errors.Add($"S{node.NodeId}: port must be 1..65535.");

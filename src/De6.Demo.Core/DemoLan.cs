@@ -70,7 +70,7 @@ public static class DemoLan
                 adminPins = new Dictionary<string, string> { { "demo-operator", p.AdminPin } }
             });
             WriteConfigs(copy); DemoJson.Save(copy.Path, copy);
-            File.WriteAllText(Path.Combine(package, "README.txt"), $"Node S{n.Id}. Copy ONLY this S{n.Id} folder to that machine. From its repository run:\n.\\scripts\\start-lan-agent.ps1 -NodeId {n.Id} -PackagePath \"<path to this folder>\"\nUse the common build bundle with -NoBuild. The first start imports secrets-transfer.json using the separate transfer password. SQL remains local. Agent TCP {n.AgentPort}; client {n.ClientPort}; peer {n.PeerPort}. Allow these ports from the three configured IPs only. No database is deleted.\n");
+            File.WriteAllText(Path.Combine(package, "README.txt"), $"Node S{n.Id}. Keep this package private and copy ONLY this S{n.Id} folder to its laptop.\nS1/S2: double-click Run-S{n.Id}.cmd in the updated repository and choose this folder. S3: use Run-S3.cmd with controller/profile.json of the same session.\nAll laptops enter the same current S1/S2/S3 IP table. The launcher builds/caches the exact S3 commit with SDK 10.0.404 and verifies source/DLL hashes; do not copy or edit individual DLLs.\nFirst start imports secrets-transfer.json using the separate transfer password. Later IP changes keep certificates and pins. Stop the old case and Agent before changing IPs.\nSQL remains local. Agent TCP {n.AgentPort}; client {n.ClientPort}; peer {n.PeerPort} must be reachable on the demo network. No database is deleted. See docs/operations/LAN_QUICKSTART.md.\n");
         }
         var manifest = Path.Combine(controller, "source-manifest.json");
         DemoSourceVersion.Capture(repository, manifest);
