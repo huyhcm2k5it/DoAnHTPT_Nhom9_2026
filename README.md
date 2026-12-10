@@ -6,7 +6,7 @@ Mô phỏng **một chuyến tàu, 10 ghế, ba quầy bán vé và ba server**.
 
 **C# / .NET 10** &nbsp; **WinForms** &nbsp; **SQL Server** &nbsp; **TCP / TLS**
 
-[Bắt đầu](#bắt-đầu) · [Hai giao diện](#hai-giao-diện) · [Chạy ba máy](#chạy-trên-ba-máy) · [S3 điều phối LAN](docs/operations/README_LAN_S3.md) · [Kiểm thử](#kiểm-thử-và-bằng-chứng) · [Tài liệu](#tài-liệu) · [Thành viên](#thành-viên)
+[Bắt đầu](#bắt-đầu) · [Hai giao diện](#hai-giao-diện) · [Chạy ba máy](#chạy-trên-ba-máy) · [LAN nhanh, đổi IP](docs/operations/LAN_QUICKSTART.md) · [Kiểm thử](#kiểm-thử-và-bằng-chứng) · [Tài liệu](#tài-liệu) · [Thành viên](#thành-viên)
 
 ---
 
@@ -127,15 +127,11 @@ Phần đo hiệu năng/P01 đang phát triển và đã tạm dừng theo yêu 
 
 ### Quy trình nhóm dùng Dashboard — S3 điều phối
 
-**Đọc [quy định LAN theo vai trò S3](docs/operations/README_LAN_S3.md) trước khi bàn giao hoặc chạy demo.** S3 build/xuất một bộ nguồn và Release duy nhất; S1/S2 nhận cùng ZIP, đối chiếu SHA256 và giải nén vào thư mục mới. Cả ba máy chạy từ bộ phát hành bằng **`-NoBuild`**, kể cả S3. Cùng commit chưa bảo đảm cùng nguồn/DLL.
+**Cách nhóm chạy hằng ngày: [LAN nhanh, đổi IP](docs/operations/LAN_QUICKSTART.md).** S3 tạo một phiên mới bằng bản ổn định IP và gửi gói khóa nhỏ S1/S2 một lần. Mỗi máy chạy một lệnh với ba IP hiện tại. Script lấy đúng commit S3, build sạch bằng SDK 10.0.404 nếu chưa có, so hash rồi bật Agent; S3 mở Dashboard. Không chuyển ZIP DLL thủ công. Chứng chỉ gắn tên cố định S1/S2/S3, nên đổi Wi-Fi không cần tạo lại khóa cho phiên mới này.
 
-1. S3 dùng `scripts/export-demo-bundle.ps1` để build và xuất thư mục mới ngoài repository, rồi phát hành cùng ZIP cho cả nhóm.
-2. S3 mở Dashboard từ bộ vừa xuất bằng `./scripts/start-dashboard.ps1 -NoBuild`, nhập IP thực tế và tạo một phiên LAN chung. Giữ controller/operator trên S3; bàn giao riêng các gói S1/S2/S3 và mật khẩu transfer.
-3. Từng máy chạy `./scripts/start-lan-agent.ps1 -NodeId N -PackagePath '<gói node tương ứng>' -NoBuild`. Agent READY mới là kết nối quản lý, chưa bán vé được.
-4. S3 Kết nối controller → Chuẩn bị ca mới → kiểm tra ba Host RECOVERING → xác nhận Bootstrap cho ca seed mới → chờ một PrimaryReady và hai BackupReady.
-5. Nhóm mở quầy với config/pin/tài khoản của **đúng ca đang chạy**. Ca bán vé tay và ca tự động dùng dữ liệu riêng; không phát sinh giao dịch ngoài kịch bản tự động.
+Dashboard **Kết nối** ba Agent → **Chuẩn bị ca mới** → ba Host RECOVERING → xác nhận Bootstrap cho ca seed mới → chờ vai trò phục vụ trước khi mở quầy. Agent READY chỉ chứng minh kênh quản lý, chưa phải bán vé sẵn sàng. Ca bán vé tay và ca tự động dùng dữ liệu riêng.
 
-Nếu Dashboard báo khác `.cs/.ps1/.sln` hoặc DLL/EXE/JSON runtime, giữ bằng chứng và dùng lại nguyên bộ phát hành; không đổi hash hoặc tự build trên từng máy. Nếu đổi IP, phải kiểm tra membership, SAN và pin đồng bộ. Không chạy Host bằng `config/lan` xen vào ca Agent đang điều khiển.
+Nếu nhóm chọn cách chuyển một bản Release thủ công bằng ZIP, xem [quy trình S3 chi tiết](docs/operations/README_LAN_S3.md). Không chạy Host bằng `config/lan` xen vào ca Agent đang điều khiển.
 
 ### Cụm Host trực tiếp — cách vận hành riêng
 

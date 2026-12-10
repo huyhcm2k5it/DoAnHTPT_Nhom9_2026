@@ -45,7 +45,8 @@ public sealed class TlsClientNodeConnectionFactory : IClientNodeConnectionFactor
             endpoint.Host,
             endpoint.ClientPort,
             fingerprint,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            tlsServerName: endpoint.TlsName).ConfigureAwait(false);
         try
         {
             await _loginAsync(connection, endpoint, cancellationToken).ConfigureAwait(false);

@@ -28,6 +28,8 @@ internal sealed class SeatTile : Control
         Invalidate();
     }
 
+    protected override bool IsInputKey(Keys keyData) => keyData is Keys.Enter or Keys.Space || base.IsInputKey(keyData);
+    protected override void OnKeyDown(KeyEventArgs e) { if(e.KeyCode is Keys.Enter or Keys.Space){OnClick(EventArgs.Empty);e.Handled=true;}base.OnKeyDown(e); }
     protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
 
@@ -70,8 +72,8 @@ internal sealed class SeatTile : Control
 
         using SolidBrush textBrush = new(text);
         using StringFormat center = new() { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        using Font number = new("Segoe UI Semibold", Math.Max(14f, Height / 4.2f));
-        g.DrawString(_cell.SeatNo.ToString(), number, textBrush, new RectangleF(bounds.X, bounds.Y + 6, bounds.Width, bounds.Height * 0.55f), center);
+        using Font number = new("Segoe UI Semibold", Math.Clamp(Height / 4.2f, 16f, 27f));
+        g.DrawString(_cell.SeatNo.ToString("00"), number, textBrush, new RectangleF(bounds.X, bounds.Y + 6, bounds.Width, bounds.Height * 0.55f), center);
         g.DrawString(StatusLabel(_cell), Theme.Bold, textBrush, new RectangleF(bounds.X, bounds.Y + bounds.Height * 0.58f, bounds.Width, bounds.Height * 0.3f), center);
 
         if (_cell.Pending is { } pending)
@@ -88,11 +90,11 @@ internal sealed class SeatTile : Control
 
     internal static string StatusLabel(SeatCell cell) => cell.Status switch
     {
-        SeatStatus.Available => "AVAILABLE",
+        SeatStatus.Available => "TRỐNG",
         SeatStatus.Held when cell.HeldByMe && cell.HoldSecondsRemaining is { } seconds =>
-            seconds > 0 ? $"HELD · {seconds:00}s" : "HELD · chờ server",
-        SeatStatus.Held => cell.HeldByMe ? "HELD · của tôi" : "HELD",
-        SeatStatus.Sold => "SOLD",
+            seconds > 0 ? $"GIỮ · {seconds:00}s" : "CHỜ XÁC NHẬN",
+        SeatStatus.Held => cell.HeldByMe ? "BẠN ĐANG GIỮ" : "QUẦY KHÁC GIỮ",
+        SeatStatus.Sold => "ĐÃ BÁN",
         _ => "CHƯA TẢI"
     };
 
@@ -101,6 +103,6 @@ internal sealed class SeatTile : Control
         PendingPhase.Sending => "ĐANG GỬI",
         PendingPhase.StorageError => "L\u1ed6I L\u01afU TR\u1eee",
         PendingPhase.Rejected => "BỊ TỪ CHỐI",
-        _ => "UNKNOWN"
+        _ => "CHƯA RÕ"
     };
 }

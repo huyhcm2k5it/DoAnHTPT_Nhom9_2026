@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace De6.Contracts;
 
-public sealed record NodeEndpoint(int NodeId, string Host, int ClientPort, int PeerPort);
+public sealed record NodeEndpoint(int NodeId, string Host, int ClientPort, int PeerPort, string? TlsName = null);
 // SQL credentials and arbitrary connection-string keys are deliberately not configuration fields.
 public sealed record SqlOptions(string Server, string Database, int ConnectTimeoutSeconds = 5);
 public sealed record ServerOptions(int NodeId, Guid DatasetId, NodeEndpoint[] Nodes, string DataDirectory, SqlOptions? Sql = null);
@@ -60,6 +60,8 @@ public static class ConfigurationValidator
             // Literal IPs avoid DNS aliases masking endpoint collisions in the template.
             if (!IPAddress.TryParse(node.Host, out var address))
                 errors.Add($"S{node.NodeId}: Host must be an explicit IP address.");
+            if (node.TlsName is not null && node.TlsName != $"de6-lan-s{node.NodeId}")
+                errors.Add($"S{node.NodeId}: TLS name must match its stable node identity.");
             foreach (var port in new[] { node.ClientPort, node.PeerPort })
             {
                 if (port is < 1 or > 65535) errors.Add($"S{node.NodeId}: port must be 1..65535.");

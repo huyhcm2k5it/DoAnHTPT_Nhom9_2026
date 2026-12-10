@@ -2,7 +2,7 @@
 
 Dashboard có hai tab: **Local · một máy** và **LAN · ba máy**. Tab Local giữ cách chạy cũ. Tab LAN có chế độ theo dõi cụm đang có và chế độ điều khiển bộ demo qua agent.
 
-**Quy trình bàn giao chung của nhóm: [README S3 điều phối](README_LAN_S3.md).** S3 xuất một bundle nguồn/Release; cả ba máy chạy nguyên bộ bằng `-NoBuild`. Không chỉ pull cùng commit rồi build riêng từng máy.
+**Cách chạy nhanh khi IP đổi: [LAN_QUICKSTART.md](LAN_QUICKSTART.md).** Script dựng bản sạch từ đúng commit S3 bằng SDK đã chốt, so manifest rồi chạy; chứng chỉ có tên TLS cố định. [Cách phát ZIP thủ công](README_LAN_S3.md) vẫn được ghi riêng. Cả hai cách đều giữ kiểm tra hash/TLS và không build lại trong thư mục phát hành.
 
 ## Mở chương trình
 

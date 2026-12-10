@@ -11,6 +11,18 @@ namespace De6.Demo;
 public static class DemoLan
 {
     public static string EvidenceRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Phân tán", "LanDemo");
+    public static string NetworkFingerprint(DemoProfile p) => Convert.ToHexString(SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(string.Join("\n", p.Nodes.OrderBy(n => n.Id)
+            .Select(n => $"{n.Id}|{IPAddress.Parse(n.Host)}|{n.ClientPort}|{n.PeerPort}|{n.AgentPort}|{n.Pin}")))));
+
+    public static void RequireAgentMatch(DemoProfile p, int id, JsonElement status)
+    {
+        if (!status.TryGetProperty("lanSessionId", out var session) || session.GetString() != p.LanSessionId)
+            throw new InvalidDataException($"S{id} đang dùng phiên LAN khác. Chọn đúng gói của cùng phiên trên cả ba máy.");
+        if (!status.TryGetProperty("networkSha256", out var network) || network.GetString() != NetworkFingerprint(p))
+            throw new InvalidDataException($"S{id} có bảng IP/cổng/chứng chỉ khác máy điều phối. Dừng Agent rồi nhập cùng bảng IP bằng Run-S{id}.");
+    }
+
     public static bool IsId(string value) => value.Length == 12 && value.All(Uri.IsHexDigit);
     public static void Validate(DemoProfile p, string path)
     {
@@ -70,20 +82,67 @@ public static class DemoLan
                 adminPins = new Dictionary<string, string> { { "demo-operator", p.AdminPin } }
             });
             WriteConfigs(copy); DemoJson.Save(copy.Path, copy);
-            File.WriteAllText(Path.Combine(package, "README.txt"), $"Node S{n.Id}. Copy ONLY this S{n.Id} folder to that machine. From its repository run:\n.\\scripts\\start-lan-agent.ps1 -NodeId {n.Id} -PackagePath \"<path to this folder>\"\nUse the common build bundle with -NoBuild. The first start imports secrets-transfer.json using the separate transfer password. SQL remains local. Agent TCP {n.AgentPort}; client {n.ClientPort}; peer {n.PeerPort}. Allow these ports from the three configured IPs only. No database is deleted.\n");
+            File.WriteAllText(Path.Combine(package, "README.txt"), $"Node S{n.Id}. Keep this package private and copy ONLY this S{n.Id} folder to its laptop.\nS1/S2: double-click Run-S{n.Id}.cmd in the updated repository and choose this folder. S3: use Run-S3.cmd with controller/profile.json of the same session.\nAll laptops enter the same current S1/S2/S3 IP table. The launcher builds/caches the exact S3 commit with SDK 10.0.404 and verifies source/DLL hashes; do not copy or edit individual DLLs.\nFirst start imports secrets-transfer.json using the separate transfer password. Later IP changes keep certificates and pins. Stop the old case and Agent before changing IPs.\nSQL remains local. Agent TCP {n.AgentPort}; client {n.ClientPort}; peer {n.PeerPort} must be reachable on the demo network. No database is deleted. See docs/operations/LAN_QUICKSTART.md.\n");
         }
-        DemoSourceVersion.Capture(repository, Path.Combine(controller, "source-manifest.json"));
+        var manifest = Path.Combine(controller, "source-manifest.json");
+        DemoSourceVersion.Capture(repository, manifest);
+        foreach (var n in nodes) File.Copy(manifest, Path.Combine(session, $"S{n.Id}", "source-manifest.json"));
         return p;
     }
-    public static DemoProfile Install(string profilePath, string repository, int nodeId)
+    // Update only network endpoints. The session, dataset, pins, keys, accounts and SQL are preserved.
+    // Stop the local Agent/Host before calling this; old case profiles remain evidence for their original network.
+    public static DemoProfile Readdress(string profilePath, string[] hosts)
+    {
+        var current = DemoProfile.Load(profilePath);
+        if (current.Mode is not ("LAN" or "LAN_NODE") || current.ProfileId != current.LanSessionId)
+            throw new InvalidOperationException("Select a LAN session profile, not an existing business case.");
+        if (hosts.Length != 3) throw new ArgumentException("Provide S1, S2 and S3 IPv4 addresses.", nameof(hosts));
+        var updated = current with { Nodes = current.Nodes.Select(n => n with { Host = hosts[n.Id - 1].Trim() }).ToArray() };
+        Validate(updated, updated.Path);
+        bool changed = !current.Nodes.Select(n => n.Host).SequenceEqual(updated.Nodes.Select(n => n.Host));
+
+        var listeners = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
+        if (changed && listeners.Any(e => updated.Nodes.Any(n => new[] { n.AgentPort, n.ClientPort, n.PeerPort }.Contains(e.Port) &&
+                (e.Address.Equals(IPAddress.Any) || e.Address.Equals(IPAddress.IPv6Any) ||
+                 e.Address.ToString() == n.Host || e.Address.ToString() == current.Nodes[n.Id - 1].Host))))
+            throw new InvalidOperationException("Stop the local LAN Agent/Host before changing IP addresses.");
+
+        var certificates = current.Mode == "LAN_NODE"
+            ? new[] { current.Nodes.Single(n => n.Id == current.LocalNodeId) }
+            : current.Nodes;
+        foreach (var node in certificates)
+        {
+            using var cert = X509CertificateLoader.LoadPkcs12FromFile(node.Certificate, current.Password, X509KeyStorageFlags.UserKeySet);
+            if (DateTime.UtcNow < cert.NotBefore.ToUniversalTime() || DateTime.UtcNow >= cert.NotAfter.ToUniversalTime())
+                throw new InvalidDataException($"Chứng chỉ S{node.Id} chưa có hiệu lực hoặc đã hết hạn. Kiểm tra đồng hồ và gói LAN.");
+            if (cert.GetCertHashString(HashAlgorithmName.SHA256) != node.Pin ||
+                !cert.MatchesHostname($"de6-lan-s{node.Id}", allowWildcards: false, allowCommonName: false))
+                throw new InvalidDataException($"S{node.Id} certificate predates stable TLS identity. Create one new LAN session with the updated release.");
+        }
+        if (!changed) return current;
+        DemoJson.Save(updated.Path, updated);
+        WriteConfigs(updated);
+        return updated;
+    }
+
+    public static DemoProfile Install(string profilePath, string repository, int nodeId, string[]? hosts = null)
     {
         var raw = DemoJson.Read<DemoProfile>(profilePath);
         if (raw.Mode != "LAN_NODE" || raw.LocalNodeId != nodeId) throw new InvalidDataException("Package belongs to a different node.");
         var p = Rebase(raw, Path.GetDirectoryName(Path.GetFullPath(profilePath))!, repository, "LAN_NODE", nodeId);
+        if (hosts is not null)
+        {
+            if (hosts.Length != 3) throw new InvalidDataException("Cần đủ IP của S1, S2 và S3.");
+            p = p with { Nodes = p.Nodes.Select(n => n with { Host = hosts[n.Id - 1].Trim() }).ToArray() };
+        }
         Validate(p, p.Path);
         var own = p.Nodes[nodeId - 1];
         using var cert = X509CertificateLoader.LoadPkcs12FromFile(own.Certificate, p.Password, X509KeyStorageFlags.UserKeySet);
         if (cert.GetCertHashString(HashAlgorithmName.SHA256) != own.Pin) throw new InvalidDataException("Node certificate differs from manifest.");
+        if (hosts is not null && !cert.MatchesHostname($"de6-lan-s{nodeId}", allowWildcards: false, allowCommonName: false))
+            throw new InvalidDataException("Gói cũ chưa có tên TLS cố định. Tạo một phiên mới bằng bản chạy đã cập nhật.");
+        if (DateTime.UtcNow < cert.NotBefore.ToUniversalTime() || DateTime.UtcNow >= cert.NotAfter.ToUniversalTime())
+            throw new InvalidDataException("Chứng chỉ chưa có hiệu lực hoặc đã hết hạn. Kiểm tra đồng hồ máy và gói LAN.");
         var tls = DemoJson.Read<JsonElement>(own.TlsConfig);
         DemoJson.Save(own.TlsConfig, new { certificatePath = own.Certificate, peerPins = tls.GetProperty("peerPins"), accounts = tls.GetProperty("accounts"), adminPins = tls.GetProperty("adminPins") });
         WriteConfigs(p); DemoJson.Save(p.Path, p); return p;
@@ -145,7 +204,8 @@ public static class DemoLan
     }
     public static void WriteConfigs(DemoProfile p)
     {
-        var endpoints = p.Nodes.Select(n => new NodeEndpoint(n.Id, n.Host, n.ClientPort, n.PeerPort)).ToArray();
+        var endpoints = p.Nodes.Select(n => new NodeEndpoint(n.Id, n.Host, n.ClientPort, n.PeerPort,
+            p.Mode is "LAN" or "LAN_NODE" ? $"de6-lan-s{n.Id}" : null)).ToArray();
         foreach (var n in p.Nodes)
         {
             DemoJson.Save(n.ServerConfig, new ServerOptions(n.Id, p.DatasetId, endpoints, $"data/servers/s{n.Id}", new(p.SqlServer, n.Database, DemoProfile.SqlConnectTimeoutSeconds)));
@@ -156,8 +216,8 @@ public static class DemoLan
     private static string Certificate(string name, string path, string password, string? host)
     {
         using var key = RSA.Create(2048); var request = new CertificateRequest("CN=" + name, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        if (host is not null) { var san = new SubjectAlternativeNameBuilder(); san.AddIpAddress(IPAddress.Parse(host)); request.CertificateExtensions.Add(san.Build()); }
-        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(30));
+        if (host is not null) { var san = new SubjectAlternativeNameBuilder(); san.AddDnsName(name); san.AddIpAddress(IPAddress.Parse(host)); request.CertificateExtensions.Add(san.Build()); }
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(180));
         File.WriteAllBytes(path, certificate.Export(X509ContentType.Pfx, password)); return certificate.GetCertHashString(HashAlgorithmName.SHA256);
     }
 }

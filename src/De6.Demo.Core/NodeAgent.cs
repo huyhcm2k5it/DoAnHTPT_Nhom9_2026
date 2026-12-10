@@ -54,7 +54,7 @@ public sealed class NodeAgent
             throw new InvalidDataException("Source/artifact changed after Agent startup. Stop owned Host and restart Agent from the verified bundle.");
     }
     private readonly SemaphoreSlim gate = new(1, 1);
-    private DemoProcess? host, worker;
+    private DemoProcess? host, worker, client;
     private readonly CancellationTokenSource stop = new();
     public async Task Run(CancellationToken token)
     {
@@ -81,6 +81,7 @@ public sealed class NodeAgent
         finally
         {
             linked.Cancel(); await Task.WhenAll(tasks);
+            if (client is not null) { await client.Stop(); client.Dispose(); }
             if (worker is not null) { await worker.Stop(); worker.Dispose(); }
             if (host is not null) { await host.Stop(); host.Dispose(); }
             UnlockArtifacts();
@@ -131,11 +132,11 @@ public sealed class NodeAgent
             case "BUILD_MANIFEST":
                 VerifyBuild();
                 return DemoJson.Read<JsonElement>(Path.Combine(profile.Root, "agent-source.json"));
-            case "STATUS": return DemoJson.Element(new { status = "OK", nodeId, profile.DatasetId, lanSessionId = profile.LanSessionId, activeProfileId = activeProfile.ProfileId, sourceSha256, hostAlive = host?.Alive == true, hostExitCode = host?.ExitCode, host = host?.Record, workerAlive = worker?.Alive == true, worker = worker?.Record });
+            case "STATUS": return DemoJson.Element(new { status = "OK", nodeId, profile.DatasetId, lanSessionId = profile.LanSessionId, activeProfileId = activeProfile.ProfileId, sourceSha256, networkSha256 = DemoLan.NetworkFingerprint(profile), hostAlive = host?.Alive == true, hostExitCode = host?.ExitCode, host = host?.Record, workerAlive = worker?.Alive == true, worker = worker?.Record, clientAlive = client?.Alive == true });
             case "PREPARE_CASE":
                 VerifyBuild();
                 if (profile.Mode != "LAN_NODE") throw new InvalidOperationException("LAN preparation is unavailable on a local agent.");
-                if (host?.Alive == true || worker?.Alive == true) throw new InvalidOperationException("Stop the current owned processes before a new case.");
+                if (host?.Alive == true || worker?.Alive == true || client?.Alive == true) throw new InvalidOperationException("Stop the current owned processes before a new case.");
                 var id = p.GetProperty("caseProfileId").GetString()!;
                 if (!DemoLan.IsId(id) || id == profile.ProfileId) throw new InvalidDataException("Invalid case identity.");
                 var listeners = new List<TcpListener>();
@@ -148,6 +149,17 @@ public sealed class NodeAgent
                 var evidence = Path.Combine(activeProfile.Root, "workers", run.ToString("N"));
                 var resolved = Path.Combine(evidence, "resolved.json");
                 return DemoJson.Element(new { status = "OK", pendingSaved = File.Exists(Path.Combine(evidence, "pending-saved.json")), resolved = File.Exists(resolved) ? DemoJson.Read<JsonElement>(resolved) : (JsonElement?)null });
+            case "OPEN_CLIENT":
+                if(host?.Alive!=true) throw new InvalidOperationException("Server chưa chạy. Mở bán vé trước khi mở quầy.");
+                if(client?.Alive==true) return DemoJson.Element(new {status="OK",alreadyRunning=true});
+                VerifyBuild();client?.Dispose();
+                var clientExe=Path.Combine(activeProfile.Repository,"src","De6.Client.WinForms","bin","Release","net10.0-windows","De6.Client.WinForms.exe");
+                client=new(clientExe,new[]{"--config",activeProfile.Nodes.Single(n=>n.Id==nodeId).ClientConfig},activeProfile.Repository,
+                    Path.Combine(activeProfile.Root,$"client-c{nodeId}-"+DateTime.UtcNow.ToString("HHmmssfff")),
+                    new(){{"DE6_CLIENT_RUNTIME_ROOT",activeProfile.Root},{"DE6_CLIENT_TLS_PINS",Path.Combine(activeProfile.Root,"client-pins.json")}},true);
+                return DemoJson.Element(new {status="OK",clientId=nodeId});
+            case "STOP_CLIENT":
+                if(client is not null) await client.Stop();return DemoJson.Element(new {status="OK"});
             case "START_HOST":
                 VerifyBuild();
                 if (profile.Mode == "LAN_NODE" && activeProfile.ProfileId == profile.ProfileId) throw new InvalidOperationException("Prepare a case before starting Host.");
@@ -159,6 +171,8 @@ public sealed class NodeAgent
                     new() { { "DE6_HOST_TLS_CONFIG", node.TlsConfig }, { "DE6_TLS_CERTIFICATE_PASSWORD", profile.Password }, { "DE6_DEMO_PROFILE", activeProfile.Path } });
                 return DemoJson.Element(new { status = "OK", process = host.Record });
             case "STOP_HOST":
+                if(client is not null) await client.Stop();
+                goto case "CRASH_HOST";
             case "CRASH_HOST":
                 if (host is not null) await host.Stop();
                 if (worker?.Alive != true) UnlockArtifacts();

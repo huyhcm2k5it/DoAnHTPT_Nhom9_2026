@@ -2,10 +2,10 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $localDotnet = Join-Path $RepoRoot '.tools/dotnet/dotnet.exe'
 $installedDotnet = Get-Command dotnet -ErrorAction SilentlyContinue
-if ($installedDotnet) {
-    $DotnetPath = $installedDotnet.Source
-} elseif (Test-Path -LiteralPath $localDotnet) {
+if (Test-Path -LiteralPath $localDotnet) {
     $DotnetPath = $localDotnet
+} elseif ($installedDotnet) {
+    $DotnetPath = $installedDotnet.Source
 } else {
     throw 'Install the .NET 10 SDK on PATH or extract it into .tools/dotnet.'
 }

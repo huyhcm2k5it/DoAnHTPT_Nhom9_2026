@@ -16,7 +16,8 @@ public static class TlsClientConnector
         int port,
         string expectedSha256,
         CancellationToken cancellationToken = default,
-        X509Certificate2? clientCertificate = null)
+        X509Certificate2? clientCertificate = null,
+        string? tlsServerName = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(host);
 
@@ -72,7 +73,7 @@ public static class TlsClientConnector
 
             var options = new SslClientAuthenticationOptions
             {
-                TargetHost = host,
+                TargetHost = tlsServerName ?? host,
                 ClientCertificates = clientCertificate is null ? null : new X509CertificateCollection { clientCertificate },
 
                 EnabledSslProtocols =

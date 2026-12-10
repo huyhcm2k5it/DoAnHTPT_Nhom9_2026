@@ -44,6 +44,7 @@ public sealed class DemoEnvironment(DemoProfile profile) : IAsyncDisposable
                 foreach (var n in profile.Nodes)
                 {
                     var status = await Rpc.Agent(n.Id, new { type = "STATUS" }, token); Check(status);
+                    DemoLan.RequireAgentMatch(profile, n.Id, status);
                     if (status.GetProperty("lanSessionId").GetString() != profile.LanSessionId ||
                        status.GetProperty("sourceSha256").GetString() != manifest.GetProperty("sourceSha256").GetString())
                         {
@@ -52,7 +53,8 @@ public sealed class DemoEnvironment(DemoProfile profile) : IAsyncDisposable
                         string Paths(JsonElement doc) => string.Join(", ", DemoSourceVersion.Differences(manifest, doc).Take(8));
                         throw new InvalidDataException("S" + n.Id + " has a different LAN session or source/artifact version. " + Paths(actual));
                     }
-                    if (status.GetProperty("hostAlive").GetBoolean() || status.GetProperty("workerAlive").GetBoolean())
+                    if (status.GetProperty("hostAlive").GetBoolean() || status.GetProperty("workerAlive").GetBoolean() ||
+                        status.TryGetProperty("clientAlive",out _) && status.GetProperty("clientAlive").GetBoolean())
                         throw new InvalidOperationException("Stop the active agent-owned case on S" + n.Id + " before preparing another case.");
                 }
                 lanAttached = true;
@@ -153,6 +155,7 @@ public sealed class DemoEnvironment(DemoProfile profile) : IAsyncDisposable
     {
         token.ThrowIfCancellationRequested(); lifetime.Token.ThrowIfCancellationRequested();
         var n = profile.Nodes.Single(n => n.Id == id);
+        if(profile.Mode=="LAN") { Check(await Rpc.Agent(id,new {type="OPEN_CLIENT"},token));return; }
         var exe = Path.Combine(profile.Repository, "src", "De6.Client.WinForms", "bin", "Release", "net10.0-windows", "De6.Client.WinForms.exe");
         clients.Add(new(exe, new[] { "--config", n.ClientConfig }, profile.Repository, Path.Combine(profile.Root, $"client-c{id}-" + DateTime.UtcNow.ToString("HHmmssfff")),
             new() { { "DE6_CLIENT_RUNTIME_ROOT", profile.Root }, { "DE6_CLIENT_TLS_PINS", Path.Combine(profile.Root, "client-pins.json") } }, true));
@@ -194,12 +197,14 @@ public sealed class DemoEnvironment(DemoProfile profile) : IAsyncDisposable
                             var status = await Rpc.Agent(n.Id, new { type = "STATUS" }, deadline.Token); Check(status);
                             if (status.GetProperty("activeProfileId").GetString() != profile.ProfileId)
                             {
-                                if (status.GetProperty("hostAlive").GetBoolean() || status.GetProperty("workerAlive").GetBoolean()) throw new InvalidOperationException("A different case is active.");
+                                if (status.GetProperty("hostAlive").GetBoolean() || status.GetProperty("workerAlive").GetBoolean() ||
+                        status.TryGetProperty("clientAlive",out _) && status.GetProperty("clientAlive").GetBoolean()) throw new InvalidOperationException("A different case is active.");
                                 return; // Preparation did not reach this node; never stop a different case.
                             }
                             Check(await Rpc.Agent(n.Id, new { type = "STOP_WORKER" }, deadline.Token)); Check(await Rpc.Agent(n.Id, new { type = "STOP_HOST" }, deadline.Token));
                             status = await Rpc.Agent(n.Id, new { type = "STATUS" }, deadline.Token); Check(status);
-                            if (status.GetProperty("hostAlive").GetBoolean() || status.GetProperty("workerAlive").GetBoolean()) throw new InvalidOperationException("Owned process still running.");
+                            if (status.GetProperty("hostAlive").GetBoolean() || status.GetProperty("workerAlive").GetBoolean() ||
+                        status.TryGetProperty("clientAlive",out _) && status.GetProperty("clientAlive").GetBoolean()) throw new InvalidOperationException("Owned process still running.");
                         }
                         catch (Exception ex) { failures.Add("S" + n.Id + ": " + ex.Message); }
                     }));

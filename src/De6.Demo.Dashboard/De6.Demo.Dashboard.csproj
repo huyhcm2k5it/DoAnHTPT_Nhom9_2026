@@ -7,4 +7,5 @@
   <ItemGroup>
     <ProjectReference Include="../De6.Demo.Core/De6.Demo.Core.csproj" />
   </ItemGroup>
+  <ItemGroup><Compile Include="../De6.Desktop.Shared/Visuals.cs" Link="Visuals.cs" /></ItemGroup>
 </Project>

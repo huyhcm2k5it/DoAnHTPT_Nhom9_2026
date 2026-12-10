@@ -1,8 +1,10 @@
 # Quy định chạy LAN chung — S3 điều phối
 
+> **Cách chạy nhanh khi IP Wi-Fi thay đổi:** xem [LAN_QUICKSTART.md](LAN_QUICKSTART.md). Đây là lối dùng bản sạch từ cùng commit/SDK, chỉ đổi ba IP mỗi buổi, không chuyển DLL thủ công. Quy trình ZIP bên dưới là phương án bàn giao thủ công cho phiên cũ.
+
 Tài liệu này viết theo vai trò **S3/Gia Quân là người điều phối phiên chạy**. S1/Huy và S2/Văn Khoa nhận bộ chương trình và gói node từ S3. Quy trình áp dụng cho tab **LAN · Bộ demo LAN · điều khiển qua agent**.
 
-**Quy tắc chốt: một bộ nguồn và Release do S3 phát hành, một phiên LAN chung, mỗi máy đúng một Agent/Host của mình. Cả ba máy chạy bằng `-NoBuild`.** Cùng commit chưa bảo đảm cùng byte nguồn hoặc DLL; Dashboard so sánh cả hai.
+**Quy trình ZIP thủ công trong tài liệu này:** một bộ nguồn và Release do S3 phát hành, một phiên LAN chung, mỗi máy đúng một Agent/Host; cả ba chạy bằng `-NoBuild`. Với cách chạy nhanh được khuyến nghị ở trên, script tạo bản sạch từ cùng commit/SDK rồi tự so hash trước khi bật Agent.
 
 ## 1. Phân vai và điều kiện chung
 
@@ -170,7 +172,7 @@ Khắc phục bằng thư mục bundle mới nguyên vẹn, giữ gói node và 
 
 ## 9. Đổi IP, đổi ca và dừng
 
-**Đổi IP:** xác nhận lại cả ba địa chỉ; chứng thư cần SAN khớp endpoint, membership và pin đồng bộ. Không chỉ sửa một `host` trong JSON khi chứng thư còn IP cũ. Đổi phiên demo có thể tạo gói mới bằng Dashboard sau khi dừng phiên cũ và lưu bằng chứng; DB cũ được giữ. Với dataset có lịch sử cần tiếp tục sử dụng, thực hiện quy trình reprovision/recovery phù hợp, không đổi identity hoặc reset dữ liệu.
+**Đổi IP:** với phiên mới tạo bằng bản stable-IP, dùng ba lệnh trong [LAN quickstart](LAN_QUICKSTART.md) sau khi dừng Agent/Host. Chứng thư có SAN tên node cố định, endpoint IP thay đổi đồng bộ, pin và dataset giữ nguyên. Phiên cũ có chứng thư chỉ chứa SAN IP phải tạo gói mới một lần; không sửa một `host` đơn lẻ. Với ca có lịch sử cần tiếp tục dùng, đối chiếu recovery/pending trước khi đổi mạng.
 
 **Đổi ca:** S3 chuẩn bị ca mới, nhóm nhận đúng config/pin/tài khoản ca đó. Dùng **Đổi ca** trên client khi thích hợp, giữ pending UNKNOWN của dataset cũ. Muốn tra yêu cầu cũ, cụm phải thực sự phục vụ lại dataset cũ; chọn lại file client không tự phục hồi dữ liệu server.
 

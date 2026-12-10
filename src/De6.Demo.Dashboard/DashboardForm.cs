@@ -1,3 +1,4 @@
+using De6.Desktop;
 using System.Diagnostics;
 using System.Text.Json;
 using De6.Demo;
@@ -11,7 +12,7 @@ public sealed class DashboardForm : Form
     private readonly LanDashboardControl lan;
     private readonly string evidenceRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Phân tán", "LocalDemo");
     private readonly ComboBox cases = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 250 };
-    private readonly Button prepare = new() { Text = "Chuẩn bị ca mới", Width = 145 }, next = new() { Text = "Chạy bước kế tiếp", Width = 190 }, stop = new() { Text = "Dừng cụm", Width = 110 }, report = new() { Text = "Xem báo cáo", Width = 120 }, accounts = new() { Text = "Tài khoản demo", Width = 130 }, resume = new() { Text = "Tiếp tục phục hồi", Width = 150 };
+    private readonly Button prepare = new ActionButton() { Text = "Chuẩn bị ca mới", Width = 145 }, next = new ActionButton() { Text = "Chạy bước kế tiếp", Width = 190 }, stop = new ActionButton() { Text = "Dừng cụm", Width = 110 }, report = new ActionButton() { Text = "Xem báo cáo", Width = 120 }, accounts = new ActionButton() { Text = "Tài khoản demo", Width = 130 }, resume = new ActionButton() { Text = "Tiếp tục phục hồi", Width = 150 };
     private readonly Label profile = new() { AutoSize = true, Text = "Chưa khởi tạo · dữ liệu LAN và DB cũ được giữ nguyên", ForeColor = Muted };
     private readonly Label verdict = new() { AutoSize = true, Text = "CHỌN CA ĐỂ BẮT ĐẦU", ForeColor = Blue, Font = new Font("Segoe UI", 12, FontStyle.Bold) };
     private readonly Label expectation = new() { Dock = DockStyle.Fill, ForeColor = Ink, Padding = new Padding(14), Font = new Font("Segoe UI", 11) };
@@ -36,16 +37,16 @@ public sealed class DashboardForm : Form
     private CancellationTokenSource? operation;
     private Task runningAction = Task.CompletedTask;
     private Task? stoppingTask;
-    public DashboardForm(string repo)
+    public DashboardForm(string repo, string? lanProfile = null, bool openLan = false)
     {
-        repository = repo; Text = "DE6 · Theo dõi cụm & kiểm thử"; Size = new(1420, 960); MinimumSize = new(1180, 820); StartPosition = FormStartPosition.CenterScreen;
+        repository = repo; Text = "DE6 · Theo dõi cụm & kiểm thử"; Size = new(1320, 760); MinimumSize = new(1100, 680); StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(241, 245, 250); Font = new("Segoe UI", 10); ForeColor = Ink;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(22) };
         layout.RowStyles.Add(new(SizeType.Absolute, 90)); layout.RowStyles.Add(new(SizeType.Absolute, 60)); layout.RowStyles.Add(new(SizeType.Absolute, 212));
         layout.RowStyles.Add(new(SizeType.Absolute, 60)); layout.RowStyles.Add(new(SizeType.Absolute, 66)); layout.RowStyles.Add(new(SizeType.Percent, 58)); layout.RowStyles.Add(new(SizeType.Percent, 42));
         var header = new Panel { Dock = DockStyle.Fill, BackColor = Navy, Padding = new Padding(18) };
-        header.Controls.Add(new Label { Text = "DE6  /  CLUSTER CONTROL", ForeColor = Color.White, Font = new Font("Segoe UI", 21, FontStyle.Bold), AutoSize = true, Location = new(18, 10) });
-        header.Controls.Add(new Label { Text = "LOCAL  ·  3 Host thật / TCP + TLS / SQL thật  ·  Cùng máy, cùng SQL instance", ForeColor = Color.FromArgb(173, 197, 231), AutoSize = true, Location = new(21, 55) });
+        header.Controls.Add(new Label { Text = "DE6  /  GIÁM SÁT & KIỂM THỬ", ForeColor = Color.White, Font = new Font("Segoe UI", 21, FontStyle.Bold), AutoSize = true, Location = new(18, 10) });
+        header.Controls.Add(new Label { Text = "MỘT MÁY  ·  3 server thật · TCP/TLS và SQL thật · Kiểm thử trong cùng máy", ForeColor = Color.FromArgb(173, 197, 231), AutoSize = true, Location = new(21, 55) });
         var info = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(2, 18, 0, 0) }; info.Controls.Add(profile);
         var nodes = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3 };
         foreach (var c in cards) { nodes.ColumnStyles.Add(new(SizeType.Percent, 33.333f)); nodes.Controls.Add(c); }
@@ -64,6 +65,10 @@ public sealed class DashboardForm : Form
         steps.EnableHeadersVisualStyles = false; steps.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(230, 237, 247); steps.ColumnHeadersDefaultCellStyle.ForeColor = Ink;
         layout.Controls.Add(header); layout.Controls.Add(info); layout.Controls.Add(nodes); layout.Controls.Add(controls); layout.Controls.Add(state); layout.Controls.Add(steps); layout.Controls.Add(timeline);
         var tabs = new TabControl { Dock = DockStyle.Fill }; var localPage = new TabPage("Local · một máy"); localPage.Controls.Add(layout); var lanPage = new TabPage("LAN · ba máy"); lan = new LanDashboardControl(repo); lanPage.Controls.Add(lan); tabs.TabPages.Add(localPage); tabs.TabPages.Add(lanPage); Controls.Add(tabs);
+        if(openLan || lanProfile is not null) tabs.SelectedTab=lanPage;
+        if(lanProfile is not null) Shown += async (_,_) => await lan.ConnectFromLauncher(lanProfile);
+        var area=Screen.FromControl(this).WorkingArea;Size=new(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
+        foreach(var button in new[]{prepare,next,stop,report,accounts,resume}) Visuals.Style(button,button==prepare || button==next,button==stop);
         var menu = new ContextMenuStrip(); foreach (int id in new[] { 1, 2, 3 }) { int selected = id; menu.Items.Add("Mở quầy C" + id, null, async (_, _) => await Do(async () => await environment!.OpenClient(selected, operation?.Token ?? default))); }
         foreach (var c in cards) c.OpenClient += id => { if (environment?.IsRunning == true) menu.Show(Cursor.Position); };
         prepare.Click += async (_, _) => await Do(Prepare);

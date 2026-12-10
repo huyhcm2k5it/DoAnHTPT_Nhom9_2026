@@ -21,6 +21,54 @@ if (args.Length == 3 && args[0] is "secrets-export" or "secrets-import")
     catch (Exception) { Console.Error.WriteLine("Secret transfer failed. Check password, dataset and node key; existing store preserved."); return 1; }
     finally { password.Clear(); }
 }
+if (args.Length == 7 && args[0] == "lan-readdress")
+{
+    try
+    {
+        var profilePath = Path.GetFullPath(args[1]);
+        var repository = Path.GetFullPath(args[2]);
+        if (!int.TryParse(args[3], out int nodeId) || nodeId is < 0 or > 3) return 2;
+        if (nodeId != 0)
+        {
+            var listeners = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
+            if (listeners.Any(e => e.Port is 9200 or 9001 or 9100))
+                throw new InvalidOperationException("Stop local LAN Agent/Host before updating its package.");
+            DemoLan.Install(profilePath, repository, nodeId, args[4..7]);
+        }
+        else if (!Path.GetFullPath(DemoProfile.Load(profilePath).Repository).Equals(repository, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Controller repository does not match this release folder.");
+        var profile = DemoLan.Readdress(profilePath, args[4..7]);
+        Console.WriteLine("LAN addresses ready: " + string.Join(", ", profile.Nodes.Select(n => $"S{n.Id}={n.Host}")));
+        Console.WriteLine("Session, certificates, pins and SQL data preserved.");
+        return 0;
+    }
+    catch (Exception error) { Console.Error.WriteLine("LAN IP update blocked: " + error.Message); return 1; }
+}
+if (args.Length == 3 && args[0] == "lan-manifest-capture")
+{
+    try { DemoSourceVersion.Capture(Path.GetFullPath(args[1]), Path.GetFullPath(args[2])); return 0; }
+    catch (Exception error) { Console.Error.WriteLine("Manifest capture blocked: " + error.Message); return 1; }
+}
+if (args.Length == 3 && args[0] == "lan-manifest-check")
+{
+    var output = Path.Combine(Path.GetTempPath(), "de6-manifest-" + Guid.NewGuid().ToString("N") + ".json");
+    try
+    {
+        DemoSourceVersion.Capture(Path.GetFullPath(args[1]), output);
+        var expected = DemoJson.Read<System.Text.Json.JsonElement>(Path.GetFullPath(args[2]));
+        var actual = DemoJson.Read<System.Text.Json.JsonElement>(output);
+        var differences = DemoSourceVersion.Differences(expected, actual);
+        if (differences.Count > 0 || expected.GetProperty("sourceSha256").GetString() != actual.GetProperty("sourceSha256").GetString())
+        {
+            Console.Error.WriteLine("Release differs from S3 (first paths): " + string.Join(", ", differences.Take(12)));
+            return 1;
+        }
+        Console.WriteLine("Release verified against S3 manifest: " + actual.GetProperty("sourceSha256").GetString());
+        return 0;
+    }
+    catch (Exception error) { Console.Error.WriteLine("Release verification blocked: " + error.Message); return 1; }
+    finally { if (File.Exists(output)) File.Delete(output); }
+}
 if (args.Length is 2 or 3 && args[0] == "lan-export")
 {
     var repository = Path.GetFullPath(args[1]);
