@@ -6,7 +6,7 @@ Mô phỏng **một chuyến tàu, 10 ghế, ba quầy bán vé và ba server**.
 
 **C# / .NET 10** &nbsp; **WinForms** &nbsp; **SQL Server** &nbsp; **TCP / TLS**
 
-[Bắt đầu](#bắt-đầu) · [Hai giao diện](#hai-giao-diện) · [Chạy ba máy](#chạy-trên-ba-máy) · [Kiểm thử](#kiểm-thử-và-bằng-chứng) · [Tài liệu](#tài-liệu) · [Thành viên](#thành-viên)
+[Bắt đầu](#bắt-đầu) · [Hai giao diện](#hai-giao-diện) · [Chạy ba máy](#chạy-trên-ba-máy) · [S3 điều phối LAN](docs/operations/README_LAN_S3.md) · [Kiểm thử](#kiểm-thử-và-bằng-chứng) · [Tài liệu](#tài-liệu) · [Thành viên](#thành-viên)
 
 ---
 
@@ -104,7 +104,7 @@ Dashboard có hai tab **Local · một máy** và **LAN · ba máy**. Ở tab LA
 - **Cụm hiện tại · chỉ theo dõi:** xem trạng thái; ngắt theo dõi giữ Host chạy.
 - **Bộ demo LAN · điều khiển qua agent:** chạy ca có gây lỗi, đối soát và phục hồi. Mỗi ca tạo database thử riêng trên từng máy, giữ nguyên database trước đó.
 
-**10 ca chính đã được kiểm chứng:** `T07`, `T08`, `T10`, `T11`, `T16`, `T17`, `T18`, `T20`, `T22`, `T29`.
+**10 ca được hỗ trợ tự động:** `T07`, `T08`, `T10`, `T11`, `T16`, `T17`, `T18`, `T20`, `T22`, `T29`. Kết quả fixture/loopback và nghiệm thu ba laptop được ghi riêng ở phần bằng chứng.
 
 Phần đo hiệu năng/P01 đang phát triển và đã tạm dừng theo yêu cầu; chưa được nghiệm thu, commit hoặc đưa vào các kết quả kiểm chứng bên dưới.
 
@@ -124,6 +124,22 @@ Phần đo hiệu năng/P01 đang phát triển và đã tạm dừng theo yêu 
 </details>
 
 ## Chạy trên ba máy
+
+### Quy trình nhóm dùng Dashboard — S3 điều phối
+
+**Đọc [quy định LAN theo vai trò S3](docs/operations/README_LAN_S3.md) trước khi bàn giao hoặc chạy demo.** S3 build/xuất một bộ nguồn và Release duy nhất; S1/S2 nhận cùng ZIP, đối chiếu SHA256 và giải nén vào thư mục mới. Cả ba máy chạy từ bộ phát hành bằng **`-NoBuild`**, kể cả S3. Cùng commit chưa bảo đảm cùng nguồn/DLL.
+
+1. S3 dùng `scripts/export-demo-bundle.ps1` để build và xuất thư mục mới ngoài repository, rồi phát hành cùng ZIP cho cả nhóm.
+2. S3 mở Dashboard từ bộ vừa xuất bằng `./scripts/start-dashboard.ps1 -NoBuild`, nhập IP thực tế và tạo một phiên LAN chung. Giữ controller/operator trên S3; bàn giao riêng các gói S1/S2/S3 và mật khẩu transfer.
+3. Từng máy chạy `./scripts/start-lan-agent.ps1 -NodeId N -PackagePath '<gói node tương ứng>' -NoBuild`. Agent READY mới là kết nối quản lý, chưa bán vé được.
+4. S3 Kết nối controller → Chuẩn bị ca mới → kiểm tra ba Host RECOVERING → xác nhận Bootstrap cho ca seed mới → chờ một PrimaryReady và hai BackupReady.
+5. Nhóm mở quầy với config/pin/tài khoản của **đúng ca đang chạy**. Ca bán vé tay và ca tự động dùng dữ liệu riêng; không phát sinh giao dịch ngoài kịch bản tự động.
+
+Nếu Dashboard báo khác `.cs/.ps1/.sln` hoặc DLL/EXE/JSON runtime, giữ bằng chứng và dùng lại nguyên bộ phát hành; không đổi hash hoặc tự build trên từng máy. Nếu đổi IP, phải kiểm tra membership, SAN và pin đồng bộ. Không chạy Host bằng `config/lan` xen vào ca Agent đang điều khiển.
+
+### Cụm Host trực tiếp — cách vận hành riêng
+
+Phần sau dành cho cụm provision trực tiếp qua `config/lan`, không dùng thay bước khởi động của Dashboard/Agent ở trên. Tên DB dưới đây không phải DB của các ca Dashboard; ca Dashboard dùng `De6_DemoLan_<CaseId>_S<N>` và mỗi máy chỉ tạo DB node của mình.
 
 | Máy | Host | SQL local theo cấu hình nhóm | Quầy |
 | :--- | :--- | :--- | :--- |

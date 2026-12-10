@@ -1,5 +1,7 @@
 # Vận hành sau bản sửa deadline, secret và đổi ca
 
+Quy trình bàn giao và trách nhiệm S1/S2/S3: [README S3 điều phối](README_LAN_S3.md). Đây là đầu mối hướng dẫn chạy cùng bundle bằng `-NoBuild` và xử lý lệch nguồn/binary.
+
 HOLD mới giữ hạn 60 giây qua event EXPIRE; hold lịch sử có hạn null giữ cách xử lý cũ; SOLD không hủy.
 
 ## Bàn giao LAN

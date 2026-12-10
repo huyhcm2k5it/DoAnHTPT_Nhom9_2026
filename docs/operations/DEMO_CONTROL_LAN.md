@@ -2,16 +2,18 @@
 
 Dashboard có hai tab: **Local · một máy** và **LAN · ba máy**. Tab Local giữ cách chạy cũ. Tab LAN có chế độ theo dõi cụm đang có và chế độ điều khiển bộ demo qua agent.
 
+**Quy trình bàn giao chung của nhóm: [README S3 điều phối](README_LAN_S3.md).** S3 xuất một bundle nguồn/Release; cả ba máy chạy nguyên bộ bằng `-NoBuild`. Không chỉ pull cùng commit rồi build riêng từng máy.
+
 ## Mở chương trình
 
-Từ thư mục gốc repository, sau khi cập nhật cùng phiên bản code trên ba máy:
+Từ thư mục bộ phát hành chung do S3 tạo:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\scripts\start-dashboard.ps1
+.\scripts\start-dashboard.ps1 -NoBuild
 ```
 
-Không dùng `-NoBuild` ở lần đầu sau cập nhật. Để build bản mới, đóng các chương trình đang dùng DLL bản cũ trước. Không cần đóng dịch vụ SQL Server.
+Build bản phát hành được làm riêng một lần trên S3 bằng script export. Để nâng bản, dừng đúng Host/worker, đóng Dashboard/Agent rồi đổi sang bundle mới; giữ SQL và bằng chứng. Không build vào bộ đang chạy.
 
 ## Theo dõi cụm LAN đang chạy
 
@@ -28,38 +30,38 @@ Chế độ này không cần agent và không bật hook gây lỗi lên DB LAN
 
 Làm một lần cho mỗi bộ IP/chứng thư. Chỉ một máy giữ vai trò điều phối.
 
-1. Trên tab LAN, điền IP S1, S2, S3 (mặc định đọc cấu hình LAN). Bấm **Tạo bộ demo LAN**, chọn thư mục lưu ngoài repository.
+1. Trên tab LAN, điền IP thực tế S1, S2, S3. Bấm **Tạo bộ demo LAN**, chọn thư mục lưu ngoài bundle; nhập và xác nhận mật khẩu bàn giao. Bundle có thể không chứa config/lan để tự điền IP.
 2. Chương trình tạo thư mục session với `controller/`, `S1/`, `S2/`, `S3/`. Thao tác này chỉ tạo file, chưa tạo database hay mở Host.
 3. Giữ `controller/` trên máy điều phối. Chuyển riêng `S1/` cho Huy, `S2/` cho Khoa, `S3/` cho Quân. Mỗi gói chỉ chứa private key của node đó; khóa operator chỉ có ở controller.
-4. Mỗi máy cần .NET 10, SQL Server instance `SQLEXPRESS` đang chạy và cùng mã nguồn. Dừng Host LAN cũ trên chính máy đó nếu đang chiếm địa chỉ/cổng client 9001 hoặc peer 9100. Agent từ chối khi cổng đang bị chiếm; không tự dừng tiến trình khác.
+4. Mỗi máy cần .NET 10, SQL Server instance `SQLEXPRESS` đang chạy và nguyên bundle nguồn/Release chung. Dừng đúng Host LAN cũ nếu đang chiếm địa chỉ/cổng client 9001 hoặc peer 9100; không dừng tiến trình khác.
 5. Mở firewall trên mỗi máy bằng PowerShell Administrator, giới hạn vào IP ba thành viên. Ví dụ (thay IP đúng bộ đang dùng):
 
 ```powershell
-$members=@('10.251.30.123','10.251.30.127','10.251.30.125')
+$members=@('10.251.36.156','10.251.38.101','10.251.36.165') # vi du; thay IP thuc te cua buoi chay
 New-NetFirewallRule -DisplayName 'DE6 LAN Dashboard demo' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 9001,9100,9200 -RemoteAddress $members
 ```
 
-6. Trên mỗi máy mở một PowerShell thường từ thư mục repository. Giữ terminal agent này mở:
+6. Trên mỗi máy mở một PowerShell từ thư mục bundle chung. Giữ terminal Agent này mở. Lần đầu script import secrets-transfer bằng mật khẩu bàn giao nếu kho DPAPI không đọc được trên máy nhận:
 
 Máy Huy:
 
 ```powershell
-.\scripts\start-lan-agent.ps1 -NodeId 1 -PackagePath 'C:\De6Lan\S1'
+.\scripts\start-lan-agent.ps1 -NodeId 1 -PackagePath 'C:\De6Lan\S1' -NoBuild
 ```
 
 Máy Khoa:
 
 ```powershell
-.\scripts\start-lan-agent.ps1 -NodeId 2 -PackagePath 'C:\De6Lan\S2'
+.\scripts\start-lan-agent.ps1 -NodeId 2 -PackagePath 'C:\De6Lan\S2' -NoBuild
 ```
 
 Máy Quân:
 
 ```powershell
-.\scripts\start-lan-agent.ps1 -NodeId 3 -PackagePath 'C:\De6Lan\S3'
+.\scripts\start-lan-agent.ps1 -NodeId 3 -PackagePath 'C:\De6Lan\S3' -NoBuild
 ```
 
-Thay `PackagePath` bằng nơi thực tế đã copy. Script tự cập nhật đường dẫn file theo máy nhận; không cần giống đường dẫn máy điều phối. Lần sau có thể dùng `-NoBuild` nếu code không đổi. Agent chỉ nghe trên IP node được chỉ định, cổng 9200, bắt buộc mTLS và đúng pin operator.
+Thay `PackagePath` bằng nơi thực tế đã copy. Script tự cập nhật đường dẫn file theo máy nhận; không cần giống đường dẫn máy điều phối. Luôn dùng `-NoBuild` với bundle được phát hành, cả lần đầu. Agent chỉ nghe trên IP node được chỉ định, cổng 9200, bắt buộc mTLS và đúng pin operator.
 
 7. Trên Dashboard chọn **Bộ demo LAN · điều khiển qua agent**, chọn file `controller/profile.json`, bấm **Kết nối**. Log phải có READY cho đủ ba agent.
 

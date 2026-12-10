@@ -1,3 +1,5 @@
+> **Nhóm chạy Dashboard/Agent:** dùng [quy định S3 điều phối](../../docs/operations/README_LAN_S3.md). Một bundle nguồn/Release do S3 phát hành, ba máy chạy `-NoBuild`; gói node/profile đọc IP riêng, không đọc config/lan để thay phiên đang dùng. Các hướng dẫn Host trực tiếp và IP lịch sử bên dưới phục vụ cụm riêng, không trộn với ca Dashboard.
+
 ## Cập nhật IP ngày 10/12/2026
 
 | Node | Máy | IP |
