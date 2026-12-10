@@ -11,6 +11,18 @@ namespace De6.Demo;
 public static class DemoLan
 {
     public static string EvidenceRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Phân tán", "LanDemo");
+    public static string NetworkFingerprint(DemoProfile p) => Convert.ToHexString(SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(string.Join("\n", p.Nodes.OrderBy(n => n.Id)
+            .Select(n => $"{n.Id}|{IPAddress.Parse(n.Host)}|{n.ClientPort}|{n.PeerPort}|{n.AgentPort}|{n.Pin}")))));
+
+    public static void RequireAgentMatch(DemoProfile p, int id, JsonElement status)
+    {
+        if (!status.TryGetProperty("lanSessionId", out var session) || session.GetString() != p.LanSessionId)
+            throw new InvalidDataException($"S{id} đang dùng phiên LAN khác. Chọn đúng gói của cùng phiên trên cả ba máy.");
+        if (!status.TryGetProperty("networkSha256", out var network) || network.GetString() != NetworkFingerprint(p))
+            throw new InvalidDataException($"S{id} có bảng IP/cổng/chứng chỉ khác máy điều phối. Dừng Agent rồi nhập cùng bảng IP bằng Run-S{id}.");
+    }
+
     public static bool IsId(string value) => value.Length == 12 && value.All(Uri.IsHexDigit);
     public static void Validate(DemoProfile p, string path)
     {
@@ -87,10 +99,10 @@ public static class DemoLan
         if (hosts.Length != 3) throw new ArgumentException("Provide S1, S2 and S3 IPv4 addresses.", nameof(hosts));
         var updated = current with { Nodes = current.Nodes.Select(n => n with { Host = hosts[n.Id - 1].Trim() }).ToArray() };
         Validate(updated, updated.Path);
-        if (current.Nodes.Select(n => n.Host).SequenceEqual(updated.Nodes.Select(n => n.Host))) return current;
+        bool changed = !current.Nodes.Select(n => n.Host).SequenceEqual(updated.Nodes.Select(n => n.Host));
 
         var listeners = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
-        if (listeners.Any(e => updated.Nodes.Any(n => e.Port is 9200 or 9001 or 9100 &&
+        if (changed && listeners.Any(e => updated.Nodes.Any(n => new[] { n.AgentPort, n.ClientPort, n.PeerPort }.Contains(e.Port) &&
                 (e.Address.Equals(IPAddress.Any) || e.Address.Equals(IPAddress.IPv6Any) ||
                  e.Address.ToString() == n.Host || e.Address.ToString() == current.Nodes[n.Id - 1].Host))))
             throw new InvalidOperationException("Stop the local LAN Agent/Host before changing IP addresses.");
@@ -101,24 +113,36 @@ public static class DemoLan
         foreach (var node in certificates)
         {
             using var cert = X509CertificateLoader.LoadPkcs12FromFile(node.Certificate, current.Password, X509KeyStorageFlags.UserKeySet);
+            if (DateTime.UtcNow < cert.NotBefore.ToUniversalTime() || DateTime.UtcNow >= cert.NotAfter.ToUniversalTime())
+                throw new InvalidDataException($"Chứng chỉ S{node.Id} chưa có hiệu lực hoặc đã hết hạn. Kiểm tra đồng hồ và gói LAN.");
             if (cert.GetCertHashString(HashAlgorithmName.SHA256) != node.Pin ||
                 !cert.MatchesHostname($"de6-lan-s{node.Id}", allowWildcards: false, allowCommonName: false))
                 throw new InvalidDataException($"S{node.Id} certificate predates stable TLS identity. Create one new LAN session with the updated release.");
         }
+        if (!changed) return current;
         DemoJson.Save(updated.Path, updated);
         WriteConfigs(updated);
         return updated;
     }
 
-    public static DemoProfile Install(string profilePath, string repository, int nodeId)
+    public static DemoProfile Install(string profilePath, string repository, int nodeId, string[]? hosts = null)
     {
         var raw = DemoJson.Read<DemoProfile>(profilePath);
         if (raw.Mode != "LAN_NODE" || raw.LocalNodeId != nodeId) throw new InvalidDataException("Package belongs to a different node.");
         var p = Rebase(raw, Path.GetDirectoryName(Path.GetFullPath(profilePath))!, repository, "LAN_NODE", nodeId);
+        if (hosts is not null)
+        {
+            if (hosts.Length != 3) throw new InvalidDataException("Cần đủ IP của S1, S2 và S3.");
+            p = p with { Nodes = p.Nodes.Select(n => n with { Host = hosts[n.Id - 1].Trim() }).ToArray() };
+        }
         Validate(p, p.Path);
         var own = p.Nodes[nodeId - 1];
         using var cert = X509CertificateLoader.LoadPkcs12FromFile(own.Certificate, p.Password, X509KeyStorageFlags.UserKeySet);
         if (cert.GetCertHashString(HashAlgorithmName.SHA256) != own.Pin) throw new InvalidDataException("Node certificate differs from manifest.");
+        if (hosts is not null && !cert.MatchesHostname($"de6-lan-s{nodeId}", allowWildcards: false, allowCommonName: false))
+            throw new InvalidDataException("Gói cũ chưa có tên TLS cố định. Tạo một phiên mới bằng bản chạy đã cập nhật.");
+        if (DateTime.UtcNow < cert.NotBefore.ToUniversalTime() || DateTime.UtcNow >= cert.NotAfter.ToUniversalTime())
+            throw new InvalidDataException("Chứng chỉ chưa có hiệu lực hoặc đã hết hạn. Kiểm tra đồng hồ máy và gói LAN.");
         var tls = DemoJson.Read<JsonElement>(own.TlsConfig);
         DemoJson.Save(own.TlsConfig, new { certificatePath = own.Certificate, peerPins = tls.GetProperty("peerPins"), accounts = tls.GetProperty("accounts"), adminPins = tls.GetProperty("adminPins") });
         WriteConfigs(p); DemoJson.Save(p.Path, p); return p;

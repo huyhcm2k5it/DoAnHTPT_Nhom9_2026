@@ -33,7 +33,7 @@ if (args.Length == 7 && args[0] == "lan-readdress")
             var listeners = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
             if (listeners.Any(e => e.Port is 9200 or 9001 or 9100))
                 throw new InvalidOperationException("Stop local LAN Agent/Host before updating its package.");
-            DemoLan.Install(profilePath, repository, nodeId);
+            DemoLan.Install(profilePath, repository, nodeId, args[4..7]);
         }
         else if (!Path.GetFullPath(DemoProfile.Load(profilePath).Repository).Equals(repository, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Controller repository does not match this release folder.");

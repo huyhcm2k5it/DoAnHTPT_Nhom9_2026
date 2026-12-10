@@ -63,6 +63,14 @@ internal static class LanChecks
             var updatedNode = DemoLan.Readdress(nodeProfile,newIps);
             Check(updatedNode.DatasetId == beforeDataset && updatedNode.Nodes.Select(n => n.Host).SequenceEqual(newIps),
                 "S1 package updates without a new session");
+            var agentStatus=DemoJson.Element(new {lanSessionId=updated.LanSessionId,networkSha256=DemoLan.NetworkFingerprint(updated)});
+            DemoLan.RequireAgentMatch(updated,1,agentStatus);Check(true,"Matching node membership accepted");
+            try { DemoLan.RequireAgentMatch(session,1,agentStatus);throw new Exception("Expected stale membership rejection"); }
+            catch(InvalidDataException){Check(true,"Stale peer IP table rejected before case preparation");}
+            var nodeBefore=File.ReadAllBytes(nodeProfile);
+            var configBefore=File.ReadAllBytes(updatedNode.Nodes[0].ServerConfig);
+            try { DemoLan.Install(nodeProfile,repository,1,["127.0.0.31","127.0.0.31","127.0.0.33"]);throw new Exception("Expected bad install rejection"); }
+            catch(InvalidDataException){Check(File.ReadAllBytes(nodeProfile).SequenceEqual(nodeBefore) && File.ReadAllBytes(updatedNode.Nodes[0].ServerConfig).SequenceEqual(configBefore),"Invalid node IP install preserves profile and config bytes");}
             var snapshot = File.ReadAllBytes(updated.Path);
             try { DemoLan.Readdress(updated.Path, ["127.0.0.31","127.0.0.31","127.0.0.33"]); throw new Exception("Expected duplicate IP rejection"); }
             catch (InvalidDataException) { Check(File.ReadAllBytes(updated.Path).SequenceEqual(snapshot), "Invalid IP table leaves session untouched"); }

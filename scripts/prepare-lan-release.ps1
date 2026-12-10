@@ -22,8 +22,12 @@ try {
 if ($resolveCode -ne 0 -or !$commitId) {
     & git -C $RepoRoot fetch --quiet origin develop
     if ($LASTEXITCODE -ne 0) { throw 'Cannot fetch the release commit from origin/develop.' }
-    $commitId = (& git -C $RepoRoot rev-parse "$Commit`^{commit}" 2>$null)
-    if ($LASTEXITCODE -ne 0 -or !$commitId) { throw 'The S3 release commit is not available locally.' }
+    try {
+        $ErrorActionPreference = 'Continue'
+        $commitId = (& git -C $RepoRoot rev-parse "$Commit`^{commit}" 2>$null)
+        $resolveCode = $LASTEXITCODE
+    } finally { $ErrorActionPreference = 'Stop' }
+    if ($resolveCode -ne 0 -or !$commitId) { throw 'The S3 release commit is not available. Fetch the same shared branch used by S3, then run again.' }
 }
 $commitId = @($commitId)[-1].Trim()
 if ($commitId -notmatch '^[0-9a-fA-F]{40}$') { throw 'Invalid release commit.' }
@@ -36,6 +40,7 @@ $env:DOTNET_ROOT = Split-Path -Parent $DotnetPath
 $env:PATH = "$env:DOTNET_ROOT;$env:PATH"
 
 if (Test-Path -LiteralPath $target) {
+    Write-Host "Checking saved release $name..."
     $marker = Join-Path $target 'lan-release.json'
     $manifest = Join-Path $target 'source-manifest.json'
     if (!(Test-Path -LiteralPath $marker) -or !(Test-Path -LiteralPath $manifest)) { throw "Incomplete cached release: $target" }
@@ -47,6 +52,7 @@ if (Test-Path -LiteralPath $target) {
     return
 }
 
+Write-Host "Preparing release $name for the first time. Later runs reuse it."
 $staging = Join-Path $releases ('_building-' + [guid]::NewGuid().ToString('N'))
 $archive = Join-Path $releases ('_source-' + [guid]::NewGuid().ToString('N') + '.zip')
 New-Item -ItemType Directory -Path $staging | Out-Null
@@ -58,6 +64,7 @@ try {
     $marker = '{"commit":"' + $commitId + '","sdkVersion":"' + $sdk + '","format":1}'
     [IO.File]::WriteAllText((Join-Path $staging 'lan-release.json'), $marker, [Text.UTF8Encoding]::new($false))
     $log = Join-Path $staging 'build.log'
+    Write-Host "Building the shared release. Progress log: $log"
     try {
         # Windows PowerShell 5.1 turns redirected native stderr into error records.
         # Preserve the output and decide success from dotnet's exit code.

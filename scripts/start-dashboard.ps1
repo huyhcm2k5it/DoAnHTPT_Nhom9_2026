@@ -1,4 +1,4 @@
-param([switch] $NoBuild)
+param([switch] $NoBuild, [string] $LanProfile, [switch] $Lan)
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 if (!$NoBuild -and (Test-Path -LiteralPath (Join-Path $RepoRoot 'lan-release.json'))) {
@@ -11,4 +11,7 @@ if (!$NoBuild) {
 
 $exe = Join-Path $RepoRoot 'src/De6.Demo.Dashboard/bin/Release/net10.0-windows/De6.Demo.Dashboard.exe'
 if (!(Test-Path -LiteralPath $exe)) { throw 'Build the solution in Release first.' }
-Start-Process -FilePath $exe -ArgumentList @('--repository', ('"' + $RepoRoot + '"')) -WorkingDirectory $RepoRoot
+$arguments = @('--repository', ('"' + $RepoRoot + '"'))
+if ($LanProfile) { $arguments += @('--lan-profile', ('"' + [IO.Path]::GetFullPath($LanProfile) + '"')) }
+elseif ($Lan) { $arguments += '--lan' }
+Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $RepoRoot

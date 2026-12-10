@@ -12,7 +12,7 @@ $env:PATH = "$env:DOTNET_ROOT;$env:PATH"
 if (!$ControllerPath) {
     $release = & (Join-Path $PSScriptRoot 'prepare-lan-release.ps1')
     Write-Host "First setup: create the LAN session in Dashboard from $release"
-    & (Join-Path $release 'scripts/start-dashboard.ps1') -NoBuild
+    & (Join-Path $release 'scripts/start-dashboard.ps1') -NoBuild -Lan
     exit $LASTEXITCODE
 }
 if (@($S1Ip,$S2Ip,$S3Ip) | Where-Object { [string]::IsNullOrWhiteSpace($_) } | Measure-Object | Select-Object -ExpandProperty Count) {
@@ -21,6 +21,8 @@ if (@($S1Ip,$S2Ip,$S3Ip) | Where-Object { [string]::IsNullOrWhiteSpace($_) } | M
 $controller = (Resolve-Path -LiteralPath $ControllerPath).Path
 $profile = Get-Content -LiteralPath $controller -Raw | ConvertFrom-Json
 if ($profile.mode -ne 'LAN' -or $profile.profileId -ne $profile.lanSessionId) { throw 'Select controller/profile.json of the LAN session.' }
+. (Join-Path $PSScriptRoot 'lan-input.ps1')
+Assert-LanInputs -NodeId 3 -Addresses @($S1Ip,$S2Ip,$S3Ip) -Profile $profile
 $expectedPath = Join-Path (Split-Path -Parent $controller) 'source-manifest.json'
 $expected = Get-Content -LiteralPath $expectedPath -Raw | ConvertFrom-Json
 $release = & (Join-Path $PSScriptRoot 'prepare-lan-release.ps1') -Commit $expected.baseCommit
@@ -44,7 +46,7 @@ $localIps = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces
 if ($S3Ip -notin $localIps) { throw "S3 IP $S3Ip is not assigned to this laptop." }
 & $DotnetPath (Join-Path $release 'tools/De6.Demo.Tool/bin/Release/net10.0/De6.Demo.Tool.dll') lan-readdress $controller $release 0 $S1Ip $S2Ip $S3Ip
 if ($LASTEXITCODE -ne 0) { throw 'Controller IP update failed.' }
-& (Join-Path $release 'scripts/start-dashboard.ps1') -NoBuild
+& (Join-Path $release 'scripts/start-dashboard.ps1') -NoBuild -LanProfile $controller
 Write-Host 'Dashboard opened. S3 Agent starts in this terminal; connect when all three Agents are READY.'
 & (Join-Path $release 'scripts/start-lan-agent.ps1') -NodeId 3 -PackagePath $s3Package -NoBuild -S1Ip $S1Ip -S2Ip $S2Ip -S3Ip $S3Ip
 exit $LASTEXITCODE

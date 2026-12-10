@@ -9,7 +9,9 @@ internal static class Program
         int repoIndex = Array.IndexOf(args, "--repository");
         string repo = repoIndex >= 0 && repoIndex + 1 < args.Length ? Path.GetFullPath(args[repoIndex + 1]) : Directory.GetCurrentDirectory();
         if (!File.Exists(Path.Combine(repo, "DoAnHTPT_Nhom9_2026.sln"))) { MessageBox.Show("Mở dashboard bằng scripts/start-dashboard.ps1 hoặc truyền --repository <repo>."); return; }
-        var form = new DashboardForm(repo);
+        int profileIndex=Array.IndexOf(args,"--lan-profile");
+        string? lanProfile=profileIndex>=0 && profileIndex+1<args.Length ? args[profileIndex+1] : null;
+        var form = new DashboardForm(repo,lanProfile,args.Contains("--lan"));
         int lanSmoke = Array.IndexOf(args, "--lan-ui-smoke");
         if (lanSmoke >= 0)
         {

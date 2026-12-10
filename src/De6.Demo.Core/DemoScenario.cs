@@ -374,8 +374,14 @@ public sealed class DemoScenario : IAsyncDisposable
     }
     private async Task OneEvent()
     {
-        var rows = await Snapshot("one-event");
-        foreach (var s in rows) { Assert(s.GetProperty("events").EnumerateArray().Count(e => e.GetProperty("RequestId").GetGuid() == RequestId) == 1, "Duplicate/missing event for RequestId."); Assert(s.GetProperty("results").EnumerateArray().Count(e => e.GetProperty("RequestId").GetGuid() == RequestId) == 1, "Duplicate/missing durable result."); }
+        await DemoEnvironment.Wait(async () =>
+        {
+            var rows=await Snapshot("one-event");
+            var counts=rows.Select(s=>(Events:s.GetProperty("events").EnumerateArray().Count(e=>e.GetProperty("RequestId").GetGuid()==RequestId),
+                Results:s.GetProperty("results").EnumerateArray().Count(e=>e.GetProperty("RequestId").GetGuid()==RequestId))).ToArray();
+            Assert(counts.All(c=>c.Events<=1 && c.Results<=1),"Duplicate durable event/result for RequestId.");
+            return counts.All(c=>c.Events==1 && c.Results==1);
+        },"All three replicas contain the single request result",40,token:lifetime.Token);
     }
     private async Task Ready(int primary) => await DemoEnvironment.Wait(async () =>
     {
