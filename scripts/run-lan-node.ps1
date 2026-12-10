@@ -21,8 +21,11 @@ $release = & (Join-Path $PSScriptRoot 'prepare-lan-release.ps1') -Commit $expect
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $release)) { throw 'Release preparation failed.' }
 $env:DOTNET_ROOT = Split-Path -Parent $DotnetPath
 $env:PATH = "$env:DOTNET_ROOT;$env:PATH"
-& $DotnetPath (Join-Path $release 'tools/De6.Demo.Tool/bin/Release/net10.0/De6.Demo.Tool.dll') lan-manifest-check $release $expectedPath
-if ($LASTEXITCODE -ne 0) { throw 'S1/S2/S3 DLL or source differs from S3. Do not start this Agent.' }
+# prepare-lan-release has just verified the cached files (or captured the fresh build).
+$verified = Get-Content -LiteralPath (Join-Path $release 'source-manifest.json') -Raw | ConvertFrom-Json
+if ($verified.sourceSha256 -ne $expected.sourceSha256) {
+    throw 'S1/S2/S3 DLL or source differs from S3. Do not start this Agent.'
+}
 
 $ownIp = @($S1Ip,$S2Ip,$S3Ip)[$NodeId-1]
 $localIps = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |

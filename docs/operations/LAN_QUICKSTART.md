@@ -55,3 +55,5 @@ Trên Dashboard S3, chọn controller của phiên, bấm **Kết nối**; phả
 | Chứng chỉ hết hạn | S3 cấp phiên mới; không chỉnh pin hoặc vô hiệu TLS |
 
 Đây là cách chạy cho **ca mới của ngày demo**. Nếu đang có ca nghiệp vụ dở hoặc pending `UNKNOWN`/recovery, giữ bằng chứng và xử lý theo [runbook phục hồi](RECOVERY_V13.md) trước; không coi đổi IP là reset ca.
+
+Kết quả đã kiểm và giới hạn: [biên bản kiểm chứng LAN/IP](../testing/LAN_STABLE_IP_REVIEW.md).

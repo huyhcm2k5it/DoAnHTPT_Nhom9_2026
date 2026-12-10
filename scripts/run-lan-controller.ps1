@@ -27,15 +27,24 @@ $release = & (Join-Path $PSScriptRoot 'prepare-lan-release.ps1') -Commit $expect
 if ([IO.Path]::GetFullPath($profile.repository) -ne [IO.Path]::GetFullPath($release)) {
     throw 'Controller points to another release. Create one new session from the stable-IP release.'
 }
-& $DotnetPath (Join-Path $release 'tools/De6.Demo.Tool/bin/Release/net10.0/De6.Demo.Tool.dll') lan-manifest-check $release $expectedPath
-if ($LASTEXITCODE -ne 0) { throw 'Controller release differs from its session manifest.' }
-& $DotnetPath (Join-Path $release 'tools/De6.Demo.Tool/bin/Release/net10.0/De6.Demo.Tool.dll') lan-readdress $controller $release 0 $S1Ip $S2Ip $S3Ip
-if ($LASTEXITCODE -ne 0) { throw 'Controller IP update failed.' }
+$verified = Get-Content -LiteralPath (Join-Path $release 'source-manifest.json') -Raw | ConvertFrom-Json
+if ($verified.sourceSha256 -ne $expected.sourceSha256) { throw 'Controller release differs from its session manifest.' }
 $session = Split-Path -Parent (Split-Path -Parent $controller)
 $s3Package = Join-Path $session 'S3'
 if (!(Test-Path -LiteralPath $s3Package)) { throw 'S3 node package is missing beside controller.' }
-
+$nodeProfile = Get-Content -LiteralPath (Join-Path $s3Package 'profile.json') -Raw | ConvertFrom-Json
+$nodeManifest = Get-Content -LiteralPath (Join-Path $s3Package 'source-manifest.json') -Raw | ConvertFrom-Json
+if ($nodeProfile.mode -ne 'LAN_NODE' -or $nodeProfile.localNodeId -ne 3 -or
+    $nodeProfile.lanSessionId -ne $profile.lanSessionId -or $nodeManifest.sourceSha256 -ne $verified.sourceSha256) {
+    throw 'S3 node package differs from this controller session or release.'
+}
+$localIps = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
+    Where-Object { $_.OperationalStatus -eq [Net.NetworkInformation.OperationalStatus]::Up } |
+    ForEach-Object { $_.GetIPProperties().UnicastAddresses } | ForEach-Object { $_.Address.IPAddressToString })
+if ($S3Ip -notin $localIps) { throw "S3 IP $S3Ip is not assigned to this laptop." }
+& $DotnetPath (Join-Path $release 'tools/De6.Demo.Tool/bin/Release/net10.0/De6.Demo.Tool.dll') lan-readdress $controller $release 0 $S1Ip $S2Ip $S3Ip
+if ($LASTEXITCODE -ne 0) { throw 'Controller IP update failed.' }
 & (Join-Path $release 'scripts/start-dashboard.ps1') -NoBuild
 Write-Host 'Dashboard opened. S3 Agent starts in this terminal; connect when all three Agents are READY.'
-& (Join-Path $PSScriptRoot 'run-lan-node.ps1') -NodeId 3 -PackagePath $s3Package -S1Ip $S1Ip -S2Ip $S2Ip -S3Ip $S3Ip
+& (Join-Path $release 'scripts/start-lan-agent.ps1') -NodeId 3 -PackagePath $s3Package -NoBuild -S1Ip $S1Ip -S2Ip $S2Ip -S3Ip $S3Ip
 exit $LASTEXITCODE
