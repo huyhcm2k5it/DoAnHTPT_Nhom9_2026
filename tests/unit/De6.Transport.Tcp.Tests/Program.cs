@@ -2,6 +2,10 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Net.Security;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using De6.Transport.Tcp;
 using De6.Transport.Tcp.Tests;
 
@@ -255,6 +259,43 @@ await Check("tcp loopback: peer closing between frames -> FrameChannelClosedExce
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
     await clientChannel.ReadFrameAsync(timeout.Token);
     return await ThrowsAsync<FrameChannelClosedException>(async () => await clientChannel.ReadFrameAsync(timeout.Token));
+});
+
+await Check("tls: changing network IP keeps the pinned stable S1 identity", async () =>
+{
+    using var rsa = RSA.Create(2048);
+    var request = new CertificateRequest("CN=de6-lan-s1", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    var san = new SubjectAlternativeNameBuilder(); san.AddDnsName("de6-lan-s1"); request.CertificateExtensions.Add(san.Build());
+    using var temporary = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-2), DateTimeOffset.UtcNow.AddDays(1));
+    using var certificate = X509CertificateLoader.LoadPkcs12(temporary.Export(X509ContentType.Pfx, "test"), "test", X509KeyStorageFlags.UserKeySet);
+    using var listener = new TcpListener(IPAddress.Loopback,0); listener.Start();
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    var server = Task.Run(async () =>
+    {
+        using var accepted = await listener.AcceptTcpClientAsync(timeout.Token);
+        await using var ssl = new SslStream(accepted.GetStream());
+        await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+        {
+            ServerCertificate = certificate,
+            EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
+        }, timeout.Token);
+        await using var channel = new StreamFrameChannel(ssl, leaveOpen: true);
+        _ = await channel.ReadFrameAsync(timeout.Token);
+    });
+    var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+    try
+    {
+        await using var client = await TlsClientConnector.ConnectAsync("127.0.0.1",port,
+            certificate.GetCertHashString(HashAlgorithmName.SHA256),timeout.Token,tlsServerName:"de6-lan-s1");
+        await client.Channel.WriteFrameAsync(Utf8("{}"),timeout.Token);
+        await server;
+        return client.IsAuthenticated;
+    }
+    catch (Exception clientError)
+    {
+        try { await server; } catch (Exception serverError) { throw new Exception("Server: " + serverError, clientError); }
+        throw;
+    }
 });
 
 Console.WriteLine($"{count - failures}/{count} assertions passed.");

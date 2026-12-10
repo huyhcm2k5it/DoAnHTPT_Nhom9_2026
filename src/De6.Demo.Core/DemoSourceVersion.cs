@@ -19,13 +19,23 @@ public static class DemoSourceVersion
     {
         var files = new[] { "src", "tools", "scripts", "tests", "database" }.SelectMany(folder => Directory.EnumerateFiles(Path.Combine(repository, folder), "*", SearchOption.AllDirectories))
             .Where(path => !path.Split(Path.DirectorySeparatorChar).Any(p => p is "bin" or "obj") && new[] { ".cs", ".csproj", ".ps1", ".sql", ".resx", ".props", ".targets" }.Contains(Path.GetExtension(path)))
-            .Concat(new[] { "Directory.Build.props", "global.json", "DoAnHTPT_Nhom9_2026.sln" }.Select(f => Path.Combine(repository, f))).Order(StringComparer.Ordinal).ToArray();
+            .Concat(new[] { "Directory.Build.props", "global.json", "DoAnHTPT_Nhom9_2026.sln" }.Select(f => Path.Combine(repository, f)))
+            .Concat(File.Exists(Path.Combine(repository, "lan-release.json")) ? new[] { Path.Combine(repository, "lan-release.json") } : [])
+            .Order(StringComparer.Ordinal).ToArray();
         var hashes = files.Select(file => new { path = Path.GetRelativePath(repository, file).Replace('\\', '/'), sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))) }).ToArray();
         string commit = "unknown";
         var info = new ProcessStartInfo("git") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, WorkingDirectory = repository };
         foreach (var a in new[] { "-c", "safe.directory=" + repository.Replace('\\', '/'), "rev-parse", "HEAD" }) info.ArgumentList.Add(a);
         using (var git = Process.Start(info)) if (git is not null) { commit = git.StandardOutput.ReadToEnd().Trim(); git.WaitForExit(); }
-        var artifacts = Directory.EnumerateFiles(Path.Combine(repository, "src"), "*", SearchOption.AllDirectories)
+        var releaseMarker = Path.Combine(repository, "lan-release.json");
+        if (File.Exists(releaseMarker))
+        {
+            var marked = DemoJson.Read<System.Text.Json.JsonElement>(releaseMarker).GetProperty("commit").GetString();
+            if (marked is null || marked.Length != 40 || !marked.All(Uri.IsHexDigit))
+                throw new InvalidDataException("Invalid LAN release commit marker.");
+            commit = marked;
+        }
+        var artifacts = new[] { "src", "tools" }.SelectMany(folder => Directory.EnumerateFiles(Path.Combine(repository, folder), "*", SearchOption.AllDirectories))
             .Where(f => f.Replace('\\', '/').Contains("/bin/Release/") && new[] { ".dll", ".exe", ".json" }.Contains(Path.GetExtension(f)))
             .Order(StringComparer.Ordinal).Select(file => new { path = Path.GetRelativePath(repository, file).Replace('\\', '/'), sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))) }).ToArray();
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', hashes.Select(h => h.path + "|" + h.sha256).Concat(artifacts.Select(h => h.path + "|" + h.sha256))))));

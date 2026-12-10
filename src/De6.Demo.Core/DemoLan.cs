@@ -72,9 +72,44 @@ public static class DemoLan
             WriteConfigs(copy); DemoJson.Save(copy.Path, copy);
             File.WriteAllText(Path.Combine(package, "README.txt"), $"Node S{n.Id}. Copy ONLY this S{n.Id} folder to that machine. From its repository run:\n.\\scripts\\start-lan-agent.ps1 -NodeId {n.Id} -PackagePath \"<path to this folder>\"\nUse the common build bundle with -NoBuild. The first start imports secrets-transfer.json using the separate transfer password. SQL remains local. Agent TCP {n.AgentPort}; client {n.ClientPort}; peer {n.PeerPort}. Allow these ports from the three configured IPs only. No database is deleted.\n");
         }
-        DemoSourceVersion.Capture(repository, Path.Combine(controller, "source-manifest.json"));
+        var manifest = Path.Combine(controller, "source-manifest.json");
+        DemoSourceVersion.Capture(repository, manifest);
+        foreach (var n in nodes) File.Copy(manifest, Path.Combine(session, $"S{n.Id}", "source-manifest.json"));
         return p;
     }
+    // Update only network endpoints. The session, dataset, pins, keys, accounts and SQL are preserved.
+    // Stop the local Agent/Host before calling this; old case profiles remain evidence for their original network.
+    public static DemoProfile Readdress(string profilePath, string[] hosts)
+    {
+        var current = DemoProfile.Load(profilePath);
+        if (current.Mode is not ("LAN" or "LAN_NODE") || current.ProfileId != current.LanSessionId)
+            throw new InvalidOperationException("Select a LAN session profile, not an existing business case.");
+        if (hosts.Length != 3) throw new ArgumentException("Provide S1, S2 and S3 IPv4 addresses.", nameof(hosts));
+        var updated = current with { Nodes = current.Nodes.Select(n => n with { Host = hosts[n.Id - 1].Trim() }).ToArray() };
+        Validate(updated, updated.Path);
+        if (current.Nodes.Select(n => n.Host).SequenceEqual(updated.Nodes.Select(n => n.Host))) return current;
+
+        var listeners = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
+        if (listeners.Any(e => updated.Nodes.Any(n => e.Port is 9200 or 9001 or 9100 &&
+                (e.Address.Equals(IPAddress.Any) || e.Address.Equals(IPAddress.IPv6Any) ||
+                 e.Address.ToString() == n.Host || e.Address.ToString() == current.Nodes[n.Id - 1].Host))))
+            throw new InvalidOperationException("Stop the local LAN Agent/Host before changing IP addresses.");
+
+        var certificates = current.Mode == "LAN_NODE"
+            ? new[] { current.Nodes.Single(n => n.Id == current.LocalNodeId) }
+            : current.Nodes;
+        foreach (var node in certificates)
+        {
+            using var cert = X509CertificateLoader.LoadPkcs12FromFile(node.Certificate, current.Password, X509KeyStorageFlags.UserKeySet);
+            if (cert.GetCertHashString(HashAlgorithmName.SHA256) != node.Pin ||
+                !cert.MatchesHostname($"de6-lan-s{node.Id}", allowWildcards: false, allowCommonName: false))
+                throw new InvalidDataException($"S{node.Id} certificate predates stable TLS identity. Create one new LAN session with the updated release.");
+        }
+        DemoJson.Save(updated.Path, updated);
+        WriteConfigs(updated);
+        return updated;
+    }
+
     public static DemoProfile Install(string profilePath, string repository, int nodeId)
     {
         var raw = DemoJson.Read<DemoProfile>(profilePath);
@@ -145,7 +180,8 @@ public static class DemoLan
     }
     public static void WriteConfigs(DemoProfile p)
     {
-        var endpoints = p.Nodes.Select(n => new NodeEndpoint(n.Id, n.Host, n.ClientPort, n.PeerPort)).ToArray();
+        var endpoints = p.Nodes.Select(n => new NodeEndpoint(n.Id, n.Host, n.ClientPort, n.PeerPort,
+            p.Mode is "LAN" or "LAN_NODE" ? $"de6-lan-s{n.Id}" : null)).ToArray();
         foreach (var n in p.Nodes)
         {
             DemoJson.Save(n.ServerConfig, new ServerOptions(n.Id, p.DatasetId, endpoints, $"data/servers/s{n.Id}", new(p.SqlServer, n.Database, DemoProfile.SqlConnectTimeoutSeconds)));
@@ -156,8 +192,8 @@ public static class DemoLan
     private static string Certificate(string name, string path, string password, string? host)
     {
         using var key = RSA.Create(2048); var request = new CertificateRequest("CN=" + name, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        if (host is not null) { var san = new SubjectAlternativeNameBuilder(); san.AddIpAddress(IPAddress.Parse(host)); request.CertificateExtensions.Add(san.Build()); }
-        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(30));
+        if (host is not null) { var san = new SubjectAlternativeNameBuilder(); san.AddDnsName(name); san.AddIpAddress(IPAddress.Parse(host)); request.CertificateExtensions.Add(san.Build()); }
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(180));
         File.WriteAllBytes(path, certificate.Export(X509ContentType.Pfx, password)); return certificate.GetCertHashString(HashAlgorithmName.SHA256);
     }
 }

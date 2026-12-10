@@ -29,7 +29,8 @@ public sealed class DemoRpc(DemoProfile profile, CancellationToken operationToke
         var n = profile.Nodes.Single(n => n.Id == id);
         using var cert = admin ? X509CertificateLoader.LoadPkcs12FromFile(profile.AdminCertificate, profile.Password,
             OperatingSystem.IsWindows() ? X509KeyStorageFlags.UserKeySet : X509KeyStorageFlags.EphemeralKeySet) : null;
-        await using var tls = await TlsClientConnector.ConnectAsync(n.Host, port, n.Pin, deadline.Token, cert);
+        var tlsName = profile.Mode is "LAN" or "LAN_NODE" ? $"de6-lan-s{id}" : null;
+        await using var tls = await TlsClientConnector.ConnectAsync(n.Host, port, n.Pin, deadline.Token, cert, tlsName);
         async Task<JsonElement> Send(object body, Guid? requestId, bool notify = false)
         {
             var envelope = new ClientEnvelope(1, dataset, Guid.NewGuid(), Guid.NewGuid(), admin ? 0 : owner[0] - 'A' + 1, DemoJson.Element(body), requestId);

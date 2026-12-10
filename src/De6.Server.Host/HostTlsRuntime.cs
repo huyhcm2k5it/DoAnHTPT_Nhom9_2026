@@ -284,7 +284,7 @@ internal static class HostTlsRuntime
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(TimeSpan.FromSeconds(5));
             await using var tls = await TlsClientConnector.ConnectAsync(endpoint.Host, endpoint.PeerPort, pin,
-                deadline.Token, certificate).ConfigureAwait(false);
+                deadline.Token, certificate, endpoint.TlsName).ConfigureAwait(false);
             var request = new ClientEnvelope(1, local.DatasetId, Guid.NewGuid(), Guid.NewGuid(), local.NodeId,
                 JsonSerializer.SerializeToElement(payload));
             await tls.Channel.WriteFrameAsync(WireCodec.SerializeEnvelope(request), deadline.Token).ConfigureAwait(false);
@@ -306,7 +306,7 @@ internal static class HostTlsRuntime
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(timeout);
             await using var tls = await TlsClientConnector.ConnectAsync(endpoint.Host, endpoint.PeerPort, pin,
-                deadline.Token, certificate).ConfigureAwait(false);
+                deadline.Token, certificate, endpoint.TlsName).ConfigureAwait(false);
             var channel = new NetworkPeerChannel(TargetNodeId, local.NodeId, local.DatasetId, tls.Channel);
             return await channel.SendAppendApplyDetailedAsync(persistedEvent, timeout, deadline.Token).ConfigureAwait(false);
         }

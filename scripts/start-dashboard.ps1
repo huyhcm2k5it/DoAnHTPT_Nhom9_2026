@@ -1,6 +1,9 @@
 param([switch] $NoBuild)
 
 . (Join-Path $PSScriptRoot 'common.ps1')
+if (!$NoBuild -and (Test-Path -LiteralPath (Join-Path $RepoRoot 'lan-release.json'))) {
+    throw 'This is a verified LAN release. Start Dashboard with -NoBuild.'
+}
 if (!$NoBuild) {
     & $DotnetPath build (Join-Path $RepoRoot 'DoAnHTPT_Nhom9_2026.sln') -c Release --configfile $TemplateNugetConfig
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

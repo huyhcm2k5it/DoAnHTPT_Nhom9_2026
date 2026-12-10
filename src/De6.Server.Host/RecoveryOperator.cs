@@ -171,7 +171,7 @@ internal static class RecoveryOperator
             using var call = CancellationTokenSource.CreateLinkedTokenSource(token);
             call.CancelAfter(TimeSpan.FromSeconds(60));
             await using var connection = await TlsClientConnector.ConnectAsync(endpoint.Host, endpoint.PeerPort,
-                request.ServerPins[id], call.Token, certificate);
+                request.ServerPins[id], call.Token, certificate, endpoint.TlsName);
             var envelope = new ClientEnvelope(1, cluster.DatasetId, Guid.NewGuid(), Guid.NewGuid(), 0, RecoveryWire.Element(payload));
             await connection.Channel.WriteFrameAsync(WireCodec.SerializeEnvelope(envelope), call.Token);
             var response = WireCodec.DeserializeEnvelope(await connection.Channel.ReadFrameAsync(call.Token));
