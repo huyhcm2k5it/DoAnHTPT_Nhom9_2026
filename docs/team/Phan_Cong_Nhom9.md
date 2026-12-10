@@ -61,7 +61,7 @@ Kiểm thử trọng tâm là seed lặp, một HOLD chỉ sinh một event, l�
 **Tuần 1**
 
 1. **Q1, Contracts và fixture chung.** Chốt schema, null, enum, mã lỗi, command hash, event bytes, result bytes và receipt với Huy, Đức An, Văn Khoa. Mỗi fixture dùng ID/thời gian cố định và có expected bytes/hash để mọi module kiểm giống nhau.
-2. **Q2, decision engine.** Cài HOLD, CONFIRM, CANCEL, sai chủ/ghế, reservation thiếu/đã hủy/đã bán. Không tự hết hạn HELD hoặc hủy ticket SOLD. Giao decision và fixture cho Huy.
+2. **Q2, decision engine.** Cài HOLD, CONFIRM, CANCEL, sai chủ/ghế, reservation thiếu/đã hủy/đã bán. HOLD mới hết hạn sau 60 giây qua event EXPIRE trong coordinator/replication; hold lịch sử có hạn null giữ xử lý cũ. Không hủy ticket SOLD. Giao decision và fixture cho Huy.
 3. **Q3, identity/dedup.** Cùng RequestId và command hash trả lại nguyên result đã Stable. Cùng RequestId nhưng khác nội dung/chủ trả REQUEST_CONFLICT. LocalApplied chưa Stable không được trả FINAL.
 4. **Q4, coordinator.** Worker tuần tự mutation, queue giới hạn 256, đồng bộ grant/freeze với gate của Đức An. Không cho mutation sau dựa trên projection chưa Stable. Giữ đường ACK riêng để tránh worker chờ chính nó.
 

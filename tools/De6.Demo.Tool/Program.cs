@@ -1,5 +1,26 @@
 using De6.Demo;
 using De6.Contracts;
+if (args.Length == 3 && args[0] is "secrets-export" or "secrets-import")
+{
+    Console.Write("Transfer password (not echoed): ");
+    var password = new System.Text.StringBuilder();
+    while (true)
+    {
+        var key = Console.ReadKey(true);
+        if (key.Key == ConsoleKey.Enter) break;
+        if (key.Key == ConsoleKey.Backspace) { if (password.Length > 0) password.Length--; }
+        else if (!char.IsControl(key.KeyChar)) password.Append(key.KeyChar);
+    }
+    Console.WriteLine();
+    try
+    {
+        if (args[0] == "secrets-export") DemoSecrets.Export(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), password.ToString());
+        else DemoSecrets.Import(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), password.ToString());
+        Console.WriteLine("Secret transfer completed. No database or identity changed."); return 0;
+    }
+    catch (Exception) { Console.Error.WriteLine("Secret transfer failed. Check password, dataset and node key; existing store preserved."); return 1; }
+    finally { password.Clear(); }
+}
 if (args.Length is 2 or 3 && args[0] == "lan-export")
 {
     var repository = Path.GetFullPath(args[1]);

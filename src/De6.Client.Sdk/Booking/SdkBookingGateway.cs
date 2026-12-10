@@ -178,7 +178,7 @@ public sealed class SdkBookingGateway : IBookingGateway
 
     private static string Describe(Exception e) => e switch
     {
-        ClientRouteException => "Không có node PRIMARY_READY hợp lệ.",
+        ClientRouteException route => route.Message,
         StaleClientResponseException => "Response đến từ kết nối cũ đã bị bỏ.",
         _ => "Mất kết nối khi chờ phản hồi; kết quả chưa xác định."
     };

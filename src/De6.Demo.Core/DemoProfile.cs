@@ -106,13 +106,22 @@ public sealed record DemoProfile(Guid DatasetId, string ProfileId, string Root, 
 public static class DemoJson
 {
     public static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true, WriteIndented = true };
-    public static T Read<T>(string path) => JsonSerializer.Deserialize<T>(File.ReadAllBytes(path), Options) ?? throw new InvalidDataException("Empty JSON document.");
+    public static T Read<T>(string path)
+    {
+        var value = JsonSerializer.Deserialize<T>(File.ReadAllBytes(path), Options) ?? throw new InvalidDataException("Empty JSON document.");
+        return value is DemoProfile p ? (T)(object)DemoSecrets.Restore(path, p) : value;
+    }
     public static void Save(string path, object value)
     {
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!);
+        if (value is DemoProfile profile)
+        {
+            if (!string.IsNullOrEmpty(profile.Password) || profile.Accounts.Count > 0) DemoSecrets.Store(path, profile);
+            value = profile with { Password = "", Accounts = [] };
+        }
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { JsonSerializer.Serialize(stream, value, Options); stream.Flush(true); }
         File.Move(temp, path, true);
     }
-    public static JsonElement Element(object value) => JsonSerializer.SerializeToElement(value, Options);
+    public static JsonElement Element(object value) => JsonSerializer.SerializeToElement(value is DemoProfile p ? p with { Password = "", Accounts = [] } : value, Options);
 }

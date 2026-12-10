@@ -61,7 +61,7 @@ public static class DemoLan
         foreach (var n in nodes)
         {
             var package = Path.GetDirectoryName(n.Certificate)!;
-            var copy = Rebase(p, package, repository, "LAN_NODE", n.Id);
+            var copy = Rebase(p, package, repository, "LAN_NODE", n.Id) with { Accounts = new() { ["C"] = accounts["C"] } };
             DemoJson.Save(copy.Nodes[n.Id - 1].TlsConfig, new
             {
                 certificatePath = copy.Nodes[n.Id - 1].Certificate,
@@ -70,7 +70,7 @@ public static class DemoLan
                 adminPins = new Dictionary<string, string> { { "demo-operator", p.AdminPin } }
             });
             WriteConfigs(copy); DemoJson.Save(copy.Path, copy);
-            File.WriteAllText(Path.Combine(package, "README.txt"), $"Node S{n.Id}. Copy ONLY this S{n.Id} folder to that machine. From its repository run:\n.\\scripts\\start-lan-agent.ps1 -NodeId {n.Id} -PackagePath \"<path to this folder>\"\nSQL remains local. Agent TCP {n.AgentPort}; client {n.ClientPort}; peer {n.PeerPort}. Allow these ports from the three configured IPs only. No database is deleted.\n");
+            File.WriteAllText(Path.Combine(package, "README.txt"), $"Node S{n.Id}. Copy ONLY this S{n.Id} folder to that machine. From its repository run:\n.\\scripts\\start-lan-agent.ps1 -NodeId {n.Id} -PackagePath \"<path to this folder>\"\nUse the common build bundle with -NoBuild. The first start imports secrets-transfer.json using the separate transfer password. SQL remains local. Agent TCP {n.AgentPort}; client {n.ClientPort}; peer {n.PeerPort}. Allow these ports from the three configured IPs only. No database is deleted.\n");
         }
         DemoSourceVersion.Capture(repository, Path.Combine(controller, "source-manifest.json"));
         return p;
@@ -138,8 +138,7 @@ public static class DemoLan
         var config = ConfigurationFile.ReadServer(Path.Combine(repository, "config", "lan", "s3.json"));
         var pins = DemoJson.Read<Dictionary<int, string>>(Path.Combine(repository, "config", "lan", "secrets-client-pins.json"));
         var id = Guid.NewGuid().ToString("N")[..12]; var root = Path.Combine(EvidenceRoot, "monitor", id);
-        var accounts = new Dictionary<string, string>(); var accountPath = Path.Combine(repository, "data", "tls-lan-20261203", "account.json");
-        if (File.Exists(accountPath)) { var a = DemoJson.Read<JsonElement>(accountPath); accounts[a.GetProperty("username").GetString()!] = a.GetProperty("password").GetString()!; }
+        var accounts = new Dictionary<string, string>();
         var nodes = config.Nodes.Select(n => new DemoNode(n.NodeId, n.Host, n.ClientPort, n.PeerPort, 9200, "existing-lan", Path.Combine(repository, "config", "lan", $"s{n.NodeId}.json"), Path.Combine(repository, "config", "lan", $"c{n.NodeId}.json"), "", "", pins[n.NodeId])).ToArray();
         var p = new DemoProfile(config.DatasetId, id, root, repository, @"lpc:.\SQLEXPRESS", "", "", "", accounts, nodes, false, "LAN_MONITOR");
         Validate(p, p.Path); DemoJson.Save(p.Path, p); DemoJson.Save(Path.Combine(root, "client-pins.json"), pins); return p;

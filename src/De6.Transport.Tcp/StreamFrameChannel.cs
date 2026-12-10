@@ -14,6 +14,8 @@ public sealed class StreamFrameChannel : IFrameChannel
 {
     private readonly Stream _stream;
     private readonly bool _leaveOpen;
+    private readonly TimeSpan? _idleTimeout;
+    private readonly TimeSpan? _writeTimeout;
     private readonly SemaphoreSlim _readTurn = new(1, 1);
     private readonly SemaphoreSlim _writeTurn = new(1, 1);
     private readonly byte[] _header = new byte[FrameCodec.HeaderLength];
@@ -21,13 +23,16 @@ public sealed class StreamFrameChannel : IFrameChannel
     private int _disposed;
     private int _streamClosed;
 
-    public StreamFrameChannel(Stream stream, bool leaveOpen = false)
+    public StreamFrameChannel(Stream stream, bool leaveOpen = false, TimeSpan? idleTimeout = null, TimeSpan? writeTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanRead || !stream.CanWrite)
             throw new ArgumentException("Stream must be readable and writable.", nameof(stream));
         _stream = stream;
         _leaveOpen = leaveOpen;
+        if (idleTimeout is { } idle && idle <= TimeSpan.Zero || writeTimeout is { } write && write <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(idleTimeout));
+        _idleTimeout = idleTimeout; _writeTimeout = writeTimeout;
     }
 
     public bool IsFaulted => Volatile.Read(ref _faulted) != 0;
@@ -66,6 +71,9 @@ public sealed class StreamFrameChannel : IFrameChannel
             ThrowIfUnusable();
             try
             {
+                using var writeDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                if (_writeTimeout is { } timeout) writeDeadline.CancelAfter(timeout);
+                cancellationToken = writeDeadline.Token;
                 await _stream.WriteAsync(frame, cancellationToken).ConfigureAwait(false);
                 await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
@@ -89,7 +97,18 @@ public sealed class StreamFrameChannel : IFrameChannel
 
     private async ValueTask<ReadOnlyMemory<byte>> ReadCoreAsync(CancellationToken cancellationToken)
     {
-        var headerBytes = await ReadFullAsync(_header, cancellationToken).ConfigureAwait(false);
+        // Idle is owned by the caller; once the first byte arrives the entire frame has a fixed budget.
+        int first;
+        using (var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            if (_idleTimeout is { } timeout) idle.CancelAfter(timeout);
+            first = await _stream.ReadAsync(_header.AsMemory(0, 1), idle.Token).ConfigureAwait(false);
+        }
+        if (first == 0) throw new FrameChannelClosedException();
+        using var frameDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        frameDeadline.CancelAfter(TimeSpan.FromSeconds(10));
+        cancellationToken = frameDeadline.Token;
+        var headerBytes = 1 + await ReadFullAsync(_header.AsMemory(1), cancellationToken).ConfigureAwait(false);
         if (headerBytes == 0) throw new FrameChannelClosedException();
         if (headerBytes < FrameCodec.HeaderLength)
             throw new FrameProtocolException(FrameError.TruncatedHeader, $"Connection ended after {headerBytes} of {FrameCodec.HeaderLength} header bytes.");

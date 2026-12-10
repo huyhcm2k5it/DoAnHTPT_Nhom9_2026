@@ -23,6 +23,36 @@ public sealed class NodeAgent
         this.profile = profile; this.nodeId = nodeId; node = profile.Nodes.Single(n => n.Id == nodeId); activeProfile = profile;
     }
     private string? sourceSha256;
+    private string? startupFingerprint;
+    private readonly List<FileStream> artifactLocks = [];
+    private void LockArtifacts()
+    {
+        if (artifactLocks.Count > 0) return;
+        try
+        {
+            var manifest = DemoJson.Read<JsonElement>(Path.Combine(profile.Root, "agent-source.json"));
+            foreach (var file in manifest.GetProperty("artifacts").EnumerateArray())
+            {
+                var path = Path.Combine(profile.Repository, file.GetProperty("path").GetString()!);
+                artifactLocks.Add(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read));
+            }
+            VerifyBuild(); // Re-check under the read leases, before the process can open any DLL.
+        }
+        catch { UnlockArtifacts(); throw; }
+    }
+    private void UnlockArtifacts()
+    {
+        foreach (var stream in artifactLocks) stream.Dispose();
+        artifactLocks.Clear();
+    }
+    private void VerifyBuild()
+    {
+        var path = Path.Combine(profile.Root, "agent-source.json");
+        DemoSourceVersion.Capture(profile.Repository, path);
+        sourceSha256 = DemoJson.Read<JsonElement>(path).GetProperty("sourceSha256").GetString();
+        if (startupFingerprint is not null && startupFingerprint != sourceSha256)
+            throw new InvalidDataException("Source/artifact changed after Agent startup. Stop owned Host and restart Agent from the verified bundle.");
+    }
     private readonly SemaphoreSlim gate = new(1, 1);
     private DemoProcess? host, worker;
     private readonly CancellationTokenSource stop = new();
@@ -33,6 +63,7 @@ public sealed class NodeAgent
             if (profile.LocalNodeId != nodeId) throw new InvalidDataException("Package node mismatch.");
             var source = Path.Combine(profile.Root, "agent-source.json"); DemoSourceVersion.Capture(profile.Repository, source);
             sourceSha256 = DemoJson.Read<JsonElement>(source).GetProperty("sourceSha256").GetString();
+            startupFingerprint = sourceSha256;
         }
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, stop.Token);
         using var cert = X509CertificateLoader.LoadPkcs12FromFile(node.Certificate, profile.Password, X509KeyStorageFlags.UserKeySet);
@@ -52,6 +83,7 @@ public sealed class NodeAgent
             linked.Cancel(); await Task.WhenAll(tasks);
             if (worker is not null) { await worker.Stop(); worker.Dispose(); }
             if (host is not null) { await host.Stop(); host.Dispose(); }
+            UnlockArtifacts();
         }
     }
     private async Task Handle(TcpClient tcp, X509Certificate2 cert, CancellationToken token)
@@ -88,7 +120,7 @@ public sealed class NodeAgent
     private async Task<JsonElement> Dispatch(JsonElement p, CancellationToken token)
     {
         string type = p.GetProperty("type").GetString()!;
-        if (profile.Mode == "LAN_NODE" && type is not ("STATUS" or "PREPARE_CASE"))
+        if (profile.Mode == "LAN_NODE" && type is not ("STATUS" or "PREPARE_CASE" or "BUILD_MANIFEST"))
         {
             if (!p.TryGetProperty("caseProfileId", out var caseId) || caseId.GetString() != activeProfile.ProfileId || activeProfile.ProfileId == profile.ProfileId ||
                !p.TryGetProperty("caseDatasetId", out var caseDataset) || caseDataset.GetGuid() != activeProfile.DatasetId)
@@ -96,8 +128,12 @@ public sealed class NodeAgent
         }
         switch (type)
         {
+            case "BUILD_MANIFEST":
+                VerifyBuild();
+                return DemoJson.Read<JsonElement>(Path.Combine(profile.Root, "agent-source.json"));
             case "STATUS": return DemoJson.Element(new { status = "OK", nodeId, profile.DatasetId, lanSessionId = profile.LanSessionId, activeProfileId = activeProfile.ProfileId, sourceSha256, hostAlive = host?.Alive == true, hostExitCode = host?.ExitCode, host = host?.Record, workerAlive = worker?.Alive == true, worker = worker?.Record });
             case "PREPARE_CASE":
+                VerifyBuild();
                 if (profile.Mode != "LAN_NODE") throw new InvalidOperationException("LAN preparation is unavailable on a local agent.");
                 if (host?.Alive == true || worker?.Alive == true) throw new InvalidOperationException("Stop the current owned processes before a new case.");
                 var id = p.GetProperty("caseProfileId").GetString()!;
@@ -113,17 +149,23 @@ public sealed class NodeAgent
                 var resolved = Path.Combine(evidence, "resolved.json");
                 return DemoJson.Element(new { status = "OK", pendingSaved = File.Exists(Path.Combine(evidence, "pending-saved.json")), resolved = File.Exists(resolved) ? DemoJson.Read<JsonElement>(resolved) : (JsonElement?)null });
             case "START_HOST":
+                VerifyBuild();
                 if (profile.Mode == "LAN_NODE" && activeProfile.ProfileId == profile.ProfileId) throw new InvalidOperationException("Prepare a case before starting Host.");
                 if (host?.Alive == true) return DemoJson.Element(new { status = "OK", alreadyRunning = true });
                 host?.Dispose();
+                LockArtifacts();
                 host = new("dotnet", new[] { activeProfile.Dll("De6.Server.Host"), "--config", activeProfile.Nodes.Single(n => n.Id == nodeId).ServerConfig }, activeProfile.Root,
                     Path.Combine(activeProfile.Root, $"agent-s{nodeId}", "host-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff")),
                     new() { { "DE6_HOST_TLS_CONFIG", node.TlsConfig }, { "DE6_TLS_CERTIFICATE_PASSWORD", profile.Password }, { "DE6_DEMO_PROFILE", activeProfile.Path } });
                 return DemoJson.Element(new { status = "OK", process = host.Record });
             case "STOP_HOST":
             case "CRASH_HOST":
-                if (host is not null) await host.Stop(); return DemoJson.Element(new { status = "OK", nodeId, caseProfileId = activeProfile.ProfileId, activeProfile.DatasetId, observedUtc = DateTimeOffset.UtcNow, fenced = host?.Alive != true, process = host?.Record });
+                if (host is not null) await host.Stop();
+                if (worker?.Alive != true) UnlockArtifacts();
+                return DemoJson.Element(new { status = "OK", nodeId, caseProfileId = activeProfile.ProfileId, activeProfile.DatasetId, observedUtc = DateTimeOffset.UtcNow, fenced = host?.Alive != true, process = host?.Record });
             case "START_WORKER":
+                VerifyBuild();
+                LockArtifacts();
                 if (worker?.Alive == true) throw new InvalidOperationException("Worker is already running."); worker?.Dispose();
                 var job = p.GetProperty("job").Deserialize<WorkerJob>(DemoJson.Options) ?? throw new InvalidDataException("Missing job.");
                 if (job.RunId == Guid.Empty || job.RequestId == Guid.Empty || job.Seat is < 1 or > 10 || job.Action is not ("Send" or "Resolve")) throw new InvalidDataException("Invalid worker job.");
@@ -132,7 +174,7 @@ public sealed class NodeAgent
                 DemoJson.Save(jobPath, job);
                 worker = new("dotnet", new[] { activeProfile.Dll("De6.Demo.Worker"), "--profile", activeProfile.Path, "--job", jobPath }, activeProfile.Root, Path.Combine(folder, "worker-" + DateTime.UtcNow.ToString("HHmmssfff")));
                 return DemoJson.Element(new { status = "OK", process = worker.Record });
-            case "STOP_WORKER": if (worker is not null) await worker.Stop(); return DemoJson.Element(new { status = "OK" });
+            case "STOP_WORKER": if (worker is not null) await worker.Stop(); if (host?.Alive != true) UnlockArtifacts(); return DemoJson.Element(new { status = "OK" });
             case "SQL": return await ReadSql(token);
             case "LOG":
                 var dir = Path.Combine(activeProfile.Root, $"agent-s{nodeId}");

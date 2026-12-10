@@ -15,7 +15,7 @@ internal sealed class LoginForm : Form
     {
         _authenticate = authenticate;
         Text = $"Đăng nhập quầy C{clientId}";
-        ClientSize = new Size(380, demo ? 330 : 300);
+        ClientSize = new Size(600, demo ? 390 : 360);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -31,9 +31,9 @@ internal sealed class LoginForm : Form
         _user.Location = new Point(24, 120); _user.Width = 332; _user.Text = expectedOwner; _user.Font = Theme.Body;
         Label passLabel = new() { Text = "Mật khẩu", ForeColor = Theme.Muted, AutoSize = true, Location = new Point(24, 156) };
         _password.Location = new Point(24, 178); _password.Width = 332; _password.UseSystemPasswordChar = true; _password.Font = Theme.Body;
-        _error.ForeColor = Theme.Danger; _error.AutoSize = false; _error.Location = new Point(24, 212); _error.Size = new Size(332, 20);
+        _error.ForeColor = Theme.Danger; _error.AutoSize = false; _error.Location = new Point(24, 212); _error.Size = new Size(552, 65);
 
-        Button login = new() { Text = "Đăng nhập", Location = new Point(24, 238), Width = 332 };
+        Button login = new() { Text = "Đăng nhập", Location = new Point(24, 288), Width = 332 };
         Theme.StyleButton(login, primary: true);
         login.Click += async (_, _) =>
         {
@@ -46,7 +46,7 @@ internal sealed class LoginForm : Form
 
         Controls.AddRange([header, userLabel, _user, passLabel, _password, _error, login]);
         if (demo)
-            Controls.Add(new Label { Text = "CHẾ ĐỘ DEMO (giả lập cụm): mật khẩu là \"demo\".", ForeColor = Theme.Warn, AutoSize = false, Location = new Point(24, 288), Size = new Size(332, 30) });
+            Controls.Add(new Label { Text = "CHẾ ĐỘ DEMO (giả lập cụm): mật khẩu là \"demo\".", ForeColor = Theme.Warn, AutoSize = false, Location = new Point(24, 338), Size = new Size(552, 30) });
     }
 
     private async Task TryLoginAsync()

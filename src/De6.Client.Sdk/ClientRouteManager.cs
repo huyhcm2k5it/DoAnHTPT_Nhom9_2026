@@ -62,6 +62,7 @@ public sealed class ClientRouteManager : IAsyncDisposable
 
             NodeEndpoint[] endpoints = RotateEndpoints(_options.Servers, _nextEndpointIndex);
             List<(IClientNodeConnection Connection, ClientNodeStatus Status)> primaryCandidates = [];
+            List<ClientEndpointFailure> failures = [];
             foreach (NodeEndpoint endpoint in endpoints)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -73,22 +74,24 @@ public sealed class ClientRouteManager : IAsyncDisposable
                     connection = await ConnectWithinDeadlineAsync(endpoint, attempt.Token).ConfigureAwait(false);
                     candidates.Add(connection);
                     if (connection.NodeId != endpoint.NodeId)
-                        continue;
+                    { failures.Add(new(endpoint.NodeId, "PROTOCOL_ERROR")); continue; }
                     ClientNodeStatus status = await connection.GetClusterStatusAsync(_options.DatasetId, attempt.Token).WaitAsync(attempt.Token).ConfigureAwait(false);
                     if (status.NodeId != endpoint.NodeId || status.DatasetId != _options.DatasetId)
-                        continue;
+                    { failures.Add(new(endpoint.NodeId, "DATASET_OR_PROTOCOL_ERROR")); continue; }
                     if (status.Epoch < 1 || !status.SqlHealthy || status.StableIndex < 0 ||
                         status.LocalAppliedIndex < status.StableIndex || status.FollowerLag < 0)
-                        continue;
+                    { failures.Add(new(endpoint.NodeId, "NOT_PRIMARY_READY")); continue; }
                     if (status.Role == ClientNodeRole.PrimaryReady && status.AcceptedLeaderId == status.NodeId)
                         primaryCandidates.Add((connection, status));
+                    else failures.Add(new(endpoint.NodeId, "NOT_PRIMARY_READY"));
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
                     throw;
                 }
-                catch
+                catch (Exception error)
                 {
+                    failures.Add(new(endpoint.NodeId, ClientEndpointFailure.Classify(error)));
                     if (connection is not null)
                     {
                         candidates.Remove(connection);
@@ -100,7 +103,7 @@ public sealed class ClientRouteManager : IAsyncDisposable
             if (primaryCandidates.Count > 1)
                 throw new ClientRouteException("More than one endpoint reports PRIMARY_READY. The SDK refuses to route while cluster authority is ambiguous.");
             if (primaryCandidates.Count == 0)
-                throw new ClientRouteException("No configured endpoint reports a valid PRIMARY_READY status.");
+                throw new ClientRouteException("Không kết nối được quầy: " + string.Join("; ", failures.Select(f => $"S{f.NodeId}: {f.Code}")));
 
             var selected = primaryCandidates[0];
             selectedConnection = selected.Connection;

@@ -36,16 +36,21 @@ public sealed class ClientRequestDispatcher
         _followerLag = followerLag ?? (() => null);
     }
 
-    public async Task HandleConnectionAsync(IFrameChannel channel, CancellationToken cancellationToken)
+    public async Task HandleConnectionAsync(IFrameChannel channel, CancellationToken cancellationToken, Action? authenticated = null)
     {
         ClientSessionRecord? session = null;
+        var loginDeadline = DateTime.UtcNow.AddSeconds(10);
 
         while (!cancellationToken.IsCancellationRequested)
         {
             ReadOnlyMemory<byte> frame;
             try
             {
-                frame = await channel.ReadFrameAsync(cancellationToken).ConfigureAwait(false);
+                using var read = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                var remaining = session is null ? loginDeadline - DateTime.UtcNow : TimeSpan.FromSeconds(30);
+                if (remaining <= TimeSpan.Zero) break;
+                read.CancelAfter(remaining);
+                frame = await channel.ReadFrameAsync(read.Token).ConfigureAwait(false);
             }
             catch (Exception)
             {
@@ -65,18 +70,22 @@ public sealed class ClientRequestDispatcher
             if (request.DatasetId != _datasetId)
             {
                 var errEnv = CreateReplyEnvelope(request, "{\"status\":\"REJECTED\",\"error\":\"DATASET_MISMATCH\"}");
-                await channel.WriteFrameAsync(WireCodec.SerializeEnvelope(errEnv), cancellationToken).ConfigureAwait(false);
+                using var rejectWrite = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                rejectWrite.CancelAfter(TimeSpan.FromSeconds(10));
+                await channel.WriteFrameAsync(WireCodec.SerializeEnvelope(errEnv), rejectWrite.Token).ConfigureAwait(false);
                 continue;
             }
 
-            var replyPayload = await DispatchAsync(request, session, s => session = s, cancellationToken).ConfigureAwait(false);
+            var replyPayload = await DispatchAsync(request, session, s => { session = s; authenticated?.Invoke(); }, cancellationToken).ConfigureAwait(false);
             if (request.RequestId is not null && replyPayload.Contains("\"FINAL\"", StringComparison.Ordinal))
             {
                 if (await DemoFaults.HitAsync("BeforeFinalResponse", request.RequestId, null, cancellationToken).ConfigureAwait(false))
                     throw new IOException("Demo response dropped.");
             }
             var replyEnv = CreateReplyEnvelope(request, replyPayload);
-            await channel.WriteFrameAsync(WireCodec.SerializeEnvelope(replyEnv), cancellationToken).ConfigureAwait(false);
+            using var write = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            write.CancelAfter(TimeSpan.FromSeconds(10));
+            await channel.WriteFrameAsync(WireCodec.SerializeEnvelope(replyEnv), write.Token).ConfigureAwait(false);
         }
     }
 
