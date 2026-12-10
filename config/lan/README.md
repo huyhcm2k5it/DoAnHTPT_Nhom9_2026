@@ -1,3 +1,18 @@
+## Cập nhật IP ngày 10/12/2026
+
+| Node | Máy | IP |
+| --- | --- | --- |
+| S1 | Huy | 10.251.36.156 |
+| S2 | Khoa | 10.251.38.101 |
+| S3 | Quân | 10.251.36.165 |
+
+Cả sáu JSON c1/c2/c3/s1/s2/s3 đã đồng bộ membership này; DatasetId và tên SQL database giữ nguyên.
+Khi chạy Dashboard/Agent, dùng bộ profile và chứng thư cấp lại cho IP mới, cùng source/binary bundle trên ba máy. Agent đọc IP/TLS từ profile của gói, không đọc config/lan/c1.json. Dừng Agent/Host cũ trước khi đổi gói. Không đổi DatasetId hoặc reset DB để vượt lỗi cấu hình.
+
+Phần Host trực tiếp bên dưới là hướng dẫn cấu hình cũ; các gói TLS mang IP cũ không dùng được với IP mới. Cấu hình secrets-s3.json của Host trực tiếp độc lập với gói Agent. Quy trình hiện hành xem docs/operations/HARDENING_AND_CASE_SWITCH.md.
+
+---
+
 # Chạy và kiểm thử trên ba máy LAN
 
 Mỗi máy chạy một Host, một SQL Server local và có thể mở một quầy WinForms.
