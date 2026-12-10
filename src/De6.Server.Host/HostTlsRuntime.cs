@@ -147,6 +147,7 @@ internal static class HostTlsRuntime
         async Task ListenAsync(TcpListener listener, bool peerPort, CancellationToken token)
         {
             var connections = new List<Task>();
+            using var unauthenticated = new SemaphoreSlim(32, 32);
             try
             {
                 while (!token.IsCancellationRequested)
@@ -159,14 +160,23 @@ internal static class HostTlsRuntime
                         await done.ConfigureAwait(false);
                     }
                     var tcp = await listener.AcceptTcpClientAsync(token).ConfigureAwait(false);
-                    connections.Add(HandleAsync(tcp, peerPort, token));
+                    if (!unauthenticated.Wait(0)) { tcp.Dispose(); continue; }
+                    connections.Add(HandleAdmittedAsync(tcp));
+
+                    async Task HandleAdmittedAsync(TcpClient client)
+                    {
+                        int released = 0;
+                        void Release() { if (Interlocked.Exchange(ref released, 1) == 0) unauthenticated.Release(); }
+                        try { await HandleAsync(client, peerPort, token, Release).ConfigureAwait(false); }
+                        finally { Release(); }
+                    }
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             finally { await Task.WhenAll(connections).ConfigureAwait(false); }
         }
 
-        async Task HandleAsync(TcpClient tcp, bool peerPort, CancellationToken token)
+        async Task HandleAsync(TcpClient tcp, bool peerPort, CancellationToken token, Action authenticated)
         {
             using (tcp)
             {
@@ -194,9 +204,10 @@ internal static class HostTlsRuntime
                         ServerCertificate = certificate, ClientCertificateRequired = peerPort,
                         EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
                     }, handshake.Token).ConfigureAwait(false);
-                    await using var channel = new StreamFrameChannel(ssl, leaveOpen: true);
+                    await using var channel = new StreamFrameChannel(ssl, leaveOpen: true, idleTimeout: TimeSpan.FromSeconds(30), writeTimeout: TimeSpan.FromSeconds(10));
                     if (peerPort)
                     {
+                        authenticated();
                         if (operatorId is not null)
                             await recovery.HandleConnectionAsync(channel, operatorId, token).ConfigureAwait(false);
                         else if (identity is not null)
@@ -204,7 +215,7 @@ internal static class HostTlsRuntime
                     }
                     else
                     {
-                        await clientDispatcher.HandleConnectionAsync(channel, token).ConfigureAwait(false);
+                        await clientDispatcher.HandleConnectionAsync(channel, token, authenticated).ConfigureAwait(false);
                     }
                 }
                 catch (Exception ex) when (ex is IOException or AuthenticationException or SocketException or

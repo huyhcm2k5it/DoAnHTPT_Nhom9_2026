@@ -61,6 +61,15 @@ public sealed class LanDashboardControl : UserControl
         {
             if (environment is null) return;
             var menu = new ContextMenuStrip(); for (int i = 1; i <= 3; i++) { int id = i; menu.Items.Add("Quầy C" + id, null, async (_, _) => await Do(() => environment.OpenClient(id, operation?.Token ?? default))); }
+            menu.Items.Add("Xuất gói client C2 cho máy thứ tư", null, (_, _) =>
+            {
+                using var folder = new FolderBrowserDialog { Description = "Chọn thư mục nhận gói client ca hiện tại" };
+                if (folder.ShowDialog(this) == DialogResult.OK)
+                {
+                    try { var package = DemoClientPackage.Export(environment.Profile, 2, folder.SelectedPath); MessageBox.Show(this, package, "Gói client ca hiện tại"); }
+                    catch (Exception error) { MessageBox.Show(this,error.Message,"Không xuất được gói"); }
+                }
+            });
             menu.Show(client, new Point(0, client.Height)); await Task.CompletedTask;
         });
         report.Click += (_, _) => { if (scenario is not null) Process.Start(new ProcessStartInfo(Path.Combine(scenario.Folder, "report.html")) { UseShellExecute = true }); };
@@ -81,8 +90,15 @@ public sealed class LanDashboardControl : UserControl
         Directory.CreateDirectory(DemoLan.EvidenceRoot);
         using var picker = new FolderBrowserDialog { Description = "Lưu bộ demo LAN (controller và S1/S2/S3)", SelectedPath = DemoLan.EvidenceRoot };
         if (picker.ShowDialog(this) != DialogResult.OK) return;
+        using var secretDialog = new TransferPasswordDialog();
+        if (secretDialog.ShowDialog(this) != DialogResult.OK) return;
         var endpoints = ips.Select((ip, i) => new NodeEndpoint(i + 1, ip.Text.Trim(), 9001, 9100)).ToArray();
         var profile = await Task.Run(() => DemoLan.Export(repository, picker.SelectedPath, endpoints));
+        foreach (var node in profile.Nodes)
+        {
+            var folder = Path.Combine(Directory.GetParent(profile.Root)!.FullName, $"S{node.Id}");
+            DemoSecrets.Export(Path.Combine(folder, "profile.json"), Path.Combine(folder, "secrets-transfer.json"), secretDialog.Password);
+        }
         path.Text = profile.Path; mode.SelectedIndex = 1;
         Log("Đã tạo bộ LAN tại " + Directory.GetParent(profile.Root)!.FullName + ". Chưa tạo DB hay bật server.");
         MessageBox.Show(this, "Copy riêng thư mục S1 cho Huy, S2 cho Khoa, S3 cho máy bạn.\nMỗi máy chạy scripts/start-lan-agent.ps1 theo README trong gói.\nGiữ controller/operator.pfx trên máy điều phối.\nSau khi ba agent sẵn sàng, bấm Kết nối rồi Chuẩn bị ca mới.", "Bộ demo LAN đã tạo");

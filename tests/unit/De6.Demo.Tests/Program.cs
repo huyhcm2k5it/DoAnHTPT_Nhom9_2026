@@ -39,6 +39,7 @@ try
     Reject(() => DemoFaults.Control(Command("ADMIN_DEMO_ARM", append, leaseSeconds: 0)), "Unbounded/invalid lease rejected");
 }
 finally { Environment.SetEnvironmentVariable("DE6_DEMO_PROFILE", previous); File.Delete(path); Directory.Delete(folder); }
+checks += await HardeningChecks.Run();
 checks += await RegressionChecks.Run();
 checks += LanChecks.Run();
 checks += await StatusObservationChecks.Run();

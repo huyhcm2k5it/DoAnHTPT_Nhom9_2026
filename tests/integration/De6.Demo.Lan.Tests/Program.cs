@@ -5,6 +5,8 @@ using De6.Contracts;
 using De6.Demo;
 using Microsoft.Data.SqlClient;
 
+if (args.Length == 3 && args[0] == "--connection-limits")
+    return await ConnectionLimitCase.Run(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
 if (!args.Contains("--approve-primary")) { Console.Error.WriteLine("Requires --approve-primary for NEW isolated test databases."); return 2; }
 string Option(string key, string fallback) { int i = Array.IndexOf(args, key); return i < 0 ? fallback : args[i + 1]; }
 var repository = Path.GetFullPath(Option("--repository", Directory.GetCurrentDirectory()));

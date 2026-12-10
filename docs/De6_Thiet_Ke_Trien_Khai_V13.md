@@ -432,9 +432,9 @@ Cấu hình do công cụ demo tạo dùng connect timeout 15 giây. Readiness d
 
 ### 15.3 Phạm vi bảo mật còn lại
 
-Các điểm sau là hạn chế/cải tiến tiếp theo, chưa được ghi là hoàn tất trong PR V13: deadline LOGIN/idle/frame sau handshake; admission riêng cho kết nối chưa đăng nhập; tách toàn bộ plaintext credential khỏi profile/package demo; bỏ việc monitor sao chép account đang dùng vào profile; verifier bắt buộc hash SQL resource và DLL đang chạy. Source hash hiện có chưa chứng minh mọi binary/resource giống nhau.
+Bản review ngày 10/12/2026 bổ sung deadline LOGIN/idle/frame và admission riêng cho client chưa đăng nhập; profile công khai tách khỏi secret DPAPI, bàn giao qua AES-GCM; monitor không sao chép account; manifest v2 kiểm SQL resource và bundle DLL/EXE/runtime JSON. Agent kiểm lại trước PREPARE/START và giữ read lease trên artifact khi Host/worker chạy. Chi tiết chuyển định dạng và đổi ca ở docs/operations/HARDENING_AND_CASE_SWITCH.md. Bằng chứng localhost/agent loopback được ghi riêng; chưa suy thành nghiệm thu ba laptop LAN.
 
-Đợt nghiệm thu tự động chỉ dùng tài khoản/chứng chỉ ngẫu nhiên dành cho test, profile lưu trong thư mục ACL riêng cho user Windows hiện tại và SYSTEM. Không commit PFX, password, session token, account.json hoặc nguyên thư mục profile. Báo cáo chia sẻ chỉ chứa kết quả đã loại bí mật. Đây là biện pháp vận hành của đợt test, không thay cho việc sửa toàn bộ công cụ demo còn lại.
+Đợt nghiệm thu tự động chỉ dùng tài khoản/chứng chỉ ngẫu nhiên dành cho test, profile lưu trong thư mục ACL riêng cho user Windows hiện tại và SYSTEM. Không commit PFX, password, session token, account.json hoặc nguyên thư mục profile. Báo cáo chia sẻ chỉ chứa kết quả đã loại bí mật. Đây cũng là yêu cầu vận hành: không đưa DPAPI store, encrypted transfer hoặc PFX vào report công khai. Bản sửa dùng secret store riêng cho công cụ demo; cần import lại khi đổi máy/tài khoản Windows.
 
 ### 15.4 Quyền của dashboard
 
@@ -750,7 +750,7 @@ V13 giữ ba cơ chế chính phù hợp phạm vi môn học: điều phối t�
 | Giữ 60 giây | SQL metadata bền vững, event2 DecisionUtc, worker nội bộ và replication; timer UI không tự giải phóng |
 | Lịch sử schema2/event1 | Migration3/version-aware replay/digest giữ bytes/hash/result/authority; legacy holds null, completed manifests không mất |
 | Đối chiếu thực tế | Giữ → xác nhận mua mô phỏng → cấp/tra mã vé; hủy giữ tách khỏi hoàn vé; UNKNOWN tra lại cùng identity |
-| Hardening chưa triển khai | LOGIN/idle/frame deadlines, tách secret demo profile, verifier bắt buộc hash SQL/DLL; không ghi đã hoàn tất |
+| Hardening sau review 10/12/2026 | Client LOGIN/idle/frame và admission, DPAPI/transfer mã hóa, manifest SQL/DLL và read lease đã triển khai; có regression local, vẫn cần nghiệm thu LAN vật lý |
 | Nghiệm thu còn phải làm | Ba laptop thật sau nâng cấp có backup; kiểm firewall, SAN/pin/IP, clock và các lỗi vật lý |
 
 Phạm vi đã rút gọn có chủ đích: chưa giá vé/khuyến mãi/hành khách, giỏ nhiều vé nguyên tử, nhiều chuyến/chặng, gateway thanh toán thật, refund hay QR/check-in. Không quảng cáo hệ thống tương đương toàn bộ MoMo/Đường sắt hoặc bảo đảm điểm số. Bám bài giảng và evidence hiện có; CLO/rubric đúng lớp cần đề cương chính thức để đối chiếu mã số/tỷ trọng.

@@ -37,12 +37,21 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
-        return RunClient(options, demo);
+        while (true)
+        {
+            var result = RunClient(options, demo);
+            if (nextConfiguration is null) return result;
+            options = nextConfiguration; nextConfiguration = null;
+        }
     }
+
+    private static ClientOptions? nextConfiguration;
+    private static readonly Dictionary<Guid, string> runtimeRoots = [];
 
     private static int RunClient(ClientOptions options, bool demo)
     {
         string root = Environment.GetEnvironmentVariable("DE6_CLIENT_RUNTIME_ROOT") ?? RepositoryRoot.Find();
+        runtimeRoots[options.DatasetId] = root;
         SimulatedFaults? faults = demo ? new() : null;
         ClientRouteManager? routes = null;
         using LoginForm login = new(options.ClientId, options.OwnerId, demo, async (user, password, token) =>
@@ -94,7 +103,34 @@ internal static class Program
             var gateway = new SdkBookingGateway(options, session.OwnerId, store, routes!);
             controller = new BookingController(gateway, session.OwnerId, options.DatasetId, options.ClientId,
                 Path.Combine(clientDirectory, "evidence"));
-            Application.Run(new MainForm(controller, faults, demo));
+            using var form = new MainForm(controller, faults, demo);
+            var switchCase = new ToolStripMenuItem("Đổi ca…");
+            var menu = new MenuStrip(); menu.Items.Add(switchCase); form.Controls.Add(menu); menu.BringToFront();
+            form.Text += $" · Dataset {options.DatasetId:N}";
+            switchCase.Click += (_, _) =>
+            {
+                if (controller.Busy) { MessageBox.Show(form, "Đang xử lý lệnh. Chờ hoàn tất rồi đổi ca."); return; }
+                using var select = new OpenFileDialog { Filter = "Client config (c1/c2/c3.json)|*.json", Title = "Chọn cấu hình quầy của ca mới" };
+                if (select.ShowDialog(form) != DialogResult.OK) return;
+                try
+                {
+                    var candidate = ConfigurationFile.ReadClient(select.FileName);
+                    if (candidate.ClientId != options.ClientId || candidate.OwnerId != options.OwnerId) throw new InvalidDataException("Chọn đúng quầy hiện tại.");
+                    var pinsPath = Path.Combine(Path.GetDirectoryName(select.FileName)!, "client-pins.json");
+                    if (!File.Exists(pinsPath)) throw new InvalidDataException("Thiếu client-pins.json bên cạnh cấu hình ca.");
+                    var pins = JsonSerializer.Deserialize<Dictionary<int, string>>(File.ReadAllText(pinsPath));
+                    if (pins is null || candidate.Servers.Any(n => !pins.TryGetValue(n.NodeId, out var pin) || pin.Length != 64 || !pin.All(Uri.IsHexDigit))) throw new InvalidDataException("Pins không hợp lệ.");
+                    if (MessageBox.Show(form, $"Đổi sang dataset {candidate.DatasetId:N}? {controller.Pending.Count} yêu cầu cũ được giữ riêng để tra khi quay lại ca cũ.", "Đổi ca", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+                    var configFolder = Path.GetDirectoryName(select.FileName)!;
+                    var selectedRoot = runtimeRoots.TryGetValue(candidate.DatasetId, out var knownRoot) ? knownRoot :
+                        File.Exists(Path.Combine(configFolder, "case.json")) ? Path.Combine(configFolder, "runtime") : configFolder;
+                    Environment.SetEnvironmentVariable("DE6_CLIENT_RUNTIME_ROOT", selectedRoot);
+                    Environment.SetEnvironmentVariable("DE6_CLIENT_TLS_PINS", pinsPath);
+                    nextConfiguration = candidate; form.Close();
+                }
+                catch (Exception error) { MessageBox.Show(form, error.Message, "Không đổi được ca"); }
+            };
+            Application.Run(form);
             return 0;
         }
         catch (Exception exception)

@@ -46,7 +46,12 @@ public sealed class DemoEnvironment(DemoProfile profile) : IAsyncDisposable
                     var status = await Rpc.Agent(n.Id, new { type = "STATUS" }, token); Check(status);
                     if (status.GetProperty("lanSessionId").GetString() != profile.LanSessionId ||
                        status.GetProperty("sourceSha256").GetString() != manifest.GetProperty("sourceSha256").GetString())
-                        throw new InvalidDataException("S" + n.Id + " has a different LAN session or source version.");
+                        {
+                        var actual = await Rpc.Agent(n.Id, new { type = "BUILD_MANIFEST" }, token);
+                        DemoJson.Save(Path.Combine(profile.Root, $"source-manifest-s{n.Id}.json"), actual);
+                        string Paths(JsonElement doc) => string.Join(", ", DemoSourceVersion.Differences(manifest, doc).Take(8));
+                        throw new InvalidDataException("S" + n.Id + " has a different LAN session or source/artifact version. " + Paths(actual));
+                    }
                     if (status.GetProperty("hostAlive").GetBoolean() || status.GetProperty("workerAlive").GetBoolean())
                         throw new InvalidOperationException("Stop the active agent-owned case on S" + n.Id + " before preparing another case.");
                 }

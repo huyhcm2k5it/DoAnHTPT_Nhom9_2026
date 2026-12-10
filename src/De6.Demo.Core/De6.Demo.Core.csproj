@@ -3,6 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.21" />
     <ProjectReference Include="../De6.Booking.Persistence/De6.Booking.Persistence.csproj" />
     <ProjectReference Include="../De6.Client.Sdk/De6.Client.Sdk.csproj" />
     <ProjectReference Include="../De6.Transport.Tcp/De6.Transport.Tcp.csproj" />
