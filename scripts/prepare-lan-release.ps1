@@ -14,8 +14,12 @@ if ($Commit -eq 'HEAD') {
     & git -C $RepoRoot diff --cached --quiet
     if ($LASTEXITCODE -ne 0) { throw 'Commit staged source changes before preparing the S3 release.' }
 }
-$commitId = (& git -C $RepoRoot rev-parse "$Commit`^{commit}" 2>$null)
-if ($LASTEXITCODE -ne 0 -or !$commitId) {
+try {
+    $ErrorActionPreference = 'Continue'
+    $commitId = (& git -C $RepoRoot rev-parse "$Commit`^{commit}" 2>$null)
+    $resolveCode = $LASTEXITCODE
+} finally { $ErrorActionPreference = 'Stop' }
+if ($resolveCode -ne 0 -or !$commitId) {
     & git -C $RepoRoot fetch --quiet origin develop
     if ($LASTEXITCODE -ne 0) { throw 'Cannot fetch the release commit from origin/develop.' }
     $commitId = (& git -C $RepoRoot rev-parse "$Commit`^{commit}" 2>$null)
@@ -54,8 +58,14 @@ try {
     $marker = '{"commit":"' + $commitId + '","sdkVersion":"' + $sdk + '","format":1}'
     [IO.File]::WriteAllText((Join-Path $staging 'lan-release.json'), $marker, [Text.UTF8Encoding]::new($false))
     $log = Join-Path $staging 'build.log'
-    & $DotnetPath build (Join-Path $staging 'DoAnHTPT_Nhom9_2026.sln') -c Release --configfile (Join-Path $staging 'scripts/nuget-template.config') -p:SourceRevisionId=$commitId -p:ContinuousIntegrationBuild=true -p:NuGetAudit=false -nologo *> $log
-    if ($LASTEXITCODE -ne 0) { throw "Release build failed; inspect $log" }
+    try {
+        # Windows PowerShell 5.1 turns redirected native stderr into error records.
+        # Preserve the output and decide success from dotnet's exit code.
+        $ErrorActionPreference = 'Continue'
+        & $DotnetPath build (Join-Path $staging 'DoAnHTPT_Nhom9_2026.sln') -c Release --configfile (Join-Path $staging 'scripts/nuget-template.config') -p:SourceRevisionId=$commitId -p:ContinuousIntegrationBuild=true -p:NuGetAudit=false -nologo *> $log
+        $buildCode = $LASTEXITCODE
+    } finally { $ErrorActionPreference = 'Stop' }
+    if ($buildCode -ne 0) { throw "Release build failed (exit $buildCode); inspect $log" }
     & $DotnetPath (Join-Path $staging 'tools/De6.Demo.Tool/bin/Release/net10.0/De6.Demo.Tool.dll') lan-manifest-capture $staging (Join-Path $staging 'source-manifest.json')
     if ($LASTEXITCODE -ne 0) { throw 'Release manifest capture failed.' }
     $boundary = [IO.Path]::GetFullPath($releases).TrimEnd('\') + '\'
