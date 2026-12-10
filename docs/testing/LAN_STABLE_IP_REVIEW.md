@@ -30,6 +30,14 @@ Phạm vi: chuẩn hóa cách dựng bản chạy, khởi động S1/S2/S3 và t
 
 Log chi tiết cục bộ nằm trong `.tools/lan-unit-evidence`, `.tools/lan-loopback-verify/a11654a417cd` và `.tools/launcher-verify/45186e8d27f7` của worktree kiểm tra. Các thư mục chứa cấu hình/khóa fixture được Git bỏ qua. Không đưa PFX, DPAPI, mật khẩu hoặc gói node lên Git.
 
+## Đối chiếu bản mã nguồn cuối
+
+Commit mã nguồn `cc05cb12754e285992f56db7546fb98f2cfbdf71` đã được build sạch hai lần ở hai thư mục độc lập, cùng SDK 10.0.404. Kết quả: **239/239 file nguồn và 310/310 artifact trùng hash**, manifest tổng `7BF12662FD508DEF3F372AFC2178583CF215A394A8840E2A19231B37CEFE1BD5`. Hai build cùng máy; chưa suy rộng thành chứng nhận mọi môi trường Windows.
+
+Build bản cuối: 0 warning, 0 error. Bộ Demo được chạy lại trên bản này: **102 checks PASS**. Hướng dẫn README.txt sinh trong gói node đã chuyển sang Run-S1/S2/S3; bỏ một kiểm tra tên TLS bị lặp. Thay đổi tiếp theo của báo cáo này chỉ ghi lại bằng chứng.
+
+Biên nhận cục bộ: `.tools/lan-repro-final/cc05cb12754e/result.json`; log build độc lập ở cùng thư mục; log kiểm tra Demo ở `.tools/lan-unit-evidence/final-demo-tests.log`.
+
 ## Giới hạn cần nghiệm thu tại lớp
 
 Chưa gọi đây là PASS ba laptop vật lý. Nhóm phải thử một lần trên mạng thực tế: ba Agent cùng phiên và manifest, ba Host SQL/TLS sẵn sàng, rồi giao dịch một quầy và xác nhận bản sao. Firewall và Wi-Fi có thể chặn kết nối giữa laptop; đổi IP không xử lý được chặn mạng đó.
