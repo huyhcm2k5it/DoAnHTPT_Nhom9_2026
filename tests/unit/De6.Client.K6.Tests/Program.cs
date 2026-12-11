@@ -95,7 +95,7 @@ await Check("K6-06 lost response + network cut: UNKNOWN pending kept, no success
     faults.NetworkDown = false;
     await a.ResolvePendingAsync();
     return unknown && a.Pending.Count == 0 && a.Last is { RequestId: var id, Code: ResultCodes.OkHeld, Success: true } && id == requestId &&
-        a.Metrics.ResolvedLater == 1 && Cell(a, 6) is { Status: SeatStatus.Held, HeldByMe: true } && !a.BoardIsStale;
+        a.Metrics.ResolvedLater == 1 && a.Metrics.Unresolved == 1 && Cell(a, 6) is { Status: SeatStatus.Held, HeldByMe: true } && !a.BoardIsStale;
 });
 
 await Check("K6-07 client restart with UNKNOWN pending: restored, resolved, no duplicate event", async () =>

@@ -32,6 +32,9 @@ try
         var remote = Path.Combine(Directory.GetParent(session.Root)!.FullName, "remote-machine-" + node.Id);
         Directory.Move(source, remote);
         var installed = DemoLan.Install(Path.Combine(remote, "profile.json"), repository, node.Id);
+        string owner=((char)('A'+node.Id-1)).ToString();
+        Assert(installed.Accounts.ContainsKey(owner) && installed.Accounts.ContainsKey("C"), "Node has own benchmark account and pending recovery account S"+node.Id);
+        Assert(installed.Accounts.Keys.All(k=>k==owner || k=="C"), "Node has no unrelated counter credentials S"+node.Id);
         Assert(!File.Exists(installed.AdminCertificate), "Node package S" + node.Id + " has no operator private key");
         Assert(Directory.GetFiles(remote, "*.pfx").Length == 1, "Node package has only its own private key");
         agents.Add(new DemoProcess("dotnet", new[] { session.Dll("De6.Demo.Agent"), "--profile", installed.Path, "--node", node.Id.ToString() }, remote, Path.Combine(remote, "agent-test")));
@@ -59,7 +62,7 @@ try
         Assert(rejected, "Peer private key cannot authenticate as operator");
     }
     string? priorDatabase = null; Guid? priorDataset = null;
-    foreach (string caseId in selectedCase.Length == 0 ? DemoScenario.CaseIds : new[] { selectedCase })
+    foreach (string caseId in args.Contains("--benchmark") ? Array.Empty<string>() : selectedCase.Length == 0 ? DemoScenario.CaseIds : new[] { selectedCase })
     {
         lastCaseStopVerified = false;
         var profile = DemoLan.CreateCase(session); await using var environment = new DemoEnvironment(profile); await using var scenario = new DemoScenario(environment, caseId);
@@ -87,6 +90,12 @@ try
             foreach (var node in session.Nodes) { var state = await rpc.Agent(node.Id, new { type = "STATUS" }); Assert(!state.GetProperty("hostAlive").GetBoolean() && !state.GetProperty("workerAlive").GetBoolean(), "Remote owned processes stopped S" + node.Id); }
             lastCaseStopVerified = true;
         }
+    }
+    if(args.Contains("--benchmark"))
+    {
+        await BenchmarkLanCase.Run(session,Assert);
+        lastCaseStopVerified=true;
+        results.Add(new {caseId="BENCHMARK",verdict="PASS"});
     }
 }
 catch (Exception e) { failed = true; Console.Error.WriteLine(e); results.Add(new { verdict = "FAIL", error = e.ToString() }); }

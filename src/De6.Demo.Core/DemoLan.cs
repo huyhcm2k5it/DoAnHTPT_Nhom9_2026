@@ -73,7 +73,12 @@ public static class DemoLan
         foreach (var n in nodes)
         {
             var package = Path.GetDirectoryName(n.Certificate)!;
-            var copy = Rebase(p, package, repository, "LAN_NODE", n.Id) with { Accounts = new() { ["C"] = accounts["C"] } };
+            string owner = ((char)('A' + n.Id - 1)).ToString();
+            // C remains required by the existing pending-recovery worker.
+            // Each node also receives only its own benchmark counter credential.
+            var nodeAccounts = new Dictionary<string,string> { ["C"] = accounts["C"] };
+            nodeAccounts[owner] = accounts[owner];
+            var copy = Rebase(p, package, repository, "LAN_NODE", n.Id) with { Accounts = nodeAccounts };
             DemoJson.Save(copy.Nodes[n.Id - 1].TlsConfig, new
             {
                 certificatePath = copy.Nodes[n.Id - 1].Certificate,

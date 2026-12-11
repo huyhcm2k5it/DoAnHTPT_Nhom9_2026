@@ -368,7 +368,7 @@ internal sealed class MainForm : Form
             SetStatus($"{pending.Count} yêu cầu đang chờ xác nhận. Chưa tính là giao dịch thành công.", false);
 
         ClientMetrics m = _controller.Metrics;
-        _metrics.Text = $"Đã gửi {m.Sent} · Có kết quả {m.Final} · Chờ {m.Unresolved}\nTB {m.AverageMs:F0} ms · p95 {m.P95Ms:F0} ms";
+        _metrics.Text = $"Đã gửi {m.Sent} · Có kết quả {m.Final} · Chờ {_controller.Pending.Count}\nTB {m.AverageMs:F0} ms · p95 {m.P95Ms:F0} ms";
 
         IReadOnlyList<TraceEntry> trace = _controller.Trace;
         if (trace.Count != _renderedTrace)
