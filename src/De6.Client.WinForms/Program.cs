@@ -110,7 +110,7 @@ internal static class Program
             switchCase.Click += (_, _) =>
             {
                 if (controller.Busy) { MessageBox.Show(form, "Đang xử lý lệnh. Chờ hoàn tất rồi đổi ca."); return; }
-                using var select = new OpenFileDialog { Filter = "Client config (c1/c2/c3.json)|*.json", Title = "Chọn cấu hình quầy của ca mới" };
+                using var select = new OpenFileDialog { Filter = "Client config (c1/c2/c3/c4.json)|*.json", Title = "Chọn cấu hình quầy của ca mới" };
                 if (select.ShowDialog(form) != DialogResult.OK) return;
                 try
                 {

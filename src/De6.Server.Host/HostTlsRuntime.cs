@@ -51,8 +51,11 @@ internal static class HostTlsRuntime
         var remote = options.Nodes.Where(n => n.NodeId != options.NodeId).ToArray();
         if (tls.PeerPins is null || !remote.Select(n => n.NodeId).Order().SequenceEqual(tls.PeerPins.Keys.Order()))
             throw new InvalidDataException("Provision a certificate pin for each remote peer.");
-        if (tls.Accounts is null || !tls.Accounts.Select(a => a.OwnerId).Distinct().Order().SequenceEqual(new[] { "A", "B", "C" }))
-            throw new InvalidDataException("Provision accounts for counters A, B and C.");
+        // Existing A/B/C sessions stay valid; new sessions may also provision counter D.
+        var owners = tls.Accounts?.Where(a => a is not null).Select(a => a.OwnerId).ToHashSet(StringComparer.Ordinal);
+        if (tls.Accounts is null || tls.Accounts.Any(a => a is null) || owners is null ||
+            !new[] { "A", "B", "C" }.All(owners.Contains) || owners.Any(owner => owner is not ("A" or "B" or "C" or "D")))
+            throw new InvalidDataException("Provision counters A, B and C, with optional counter D.");
 
         using var certificate = X509CertificateLoader.LoadPkcs12FromFile(tls.CertificatePath,
             Environment.GetEnvironmentVariable("DE6_TLS_CERTIFICATE_PASSWORD"),

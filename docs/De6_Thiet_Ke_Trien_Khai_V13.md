@@ -10,6 +10,8 @@ Baseline trước sửa là develop, commit 76df9c6c013f09f966eb1f85edec44b29095
 
 **Nghiệp vụ thực tế rút gọn:** một chuyến trọn hành trình, 10 ghế, ba quầy A/B/C. Giữ ghế có thời hạn; xác nhận mua mô phỏng tại quầy; lưu vé và tra lại được sau restart. Không tích hợp chuyển tiền, hoàn tiền, giỏ vé nhóm, nhiều chuyến hoặc soát vé. Đây là lựa chọn phạm vi môn học, không phải khẳng định các nghiệp vụ đó không cần trong sản phẩm thương mại.
 
+**Mở rộng số quầy ngày 11/12/2026:** hỗ trợ thêm C4/OwnerId D trên laptop chỉ chạy client, bên cạnh ba quầy A/B/C của baseline V13 mô tả dưới đây. C4 dùng cùng các lệnh, quyền sở hữu, thời hạn giữ, RequestId và ba server hiện hữu; không thêm server, DB replica hoặc thay điều kiện FINAL/promotion. Phiên LAN mới cấp A/B/C/D; phiên A/B/C cũ vẫn hợp lệ. Hướng dẫn và phạm vi kiểm chứng riêng tại [CLIENT_C4](operations/CLIENT_C4.md). Đây là phụ lục triển khai Markdown; bản DOCX/PDF V13 đã phát hành giữ nội dung baseline. Bộ demo chính vẫn 10 Dashboard + 5 thao tác tay.
+
 ## 1 Yêu cầu và phạm vi
 
 Đề 26-27 yêu cầu mô phỏng bán vé tàu cao tốc 10 ghế và có bản sao/cụm dữ liệu. Mục tiêu là chứng minh tương tranh, giao tác, truyền thông tin cậy, nhất quán, nhân bản và phục hồi trong mô hình lỗi được công bố.

@@ -6,8 +6,8 @@ public sealed class AccountsDialog : Form
     public AccountsDialog(IReadOnlyDictionary<string, string> accounts)
     {
         Text = "Tài khoản quầy của phiên đang chọn";
-        ClientSize = new(680, 290);
-        MinimumSize = new(620, 320);
+        ClientSize = new(680, Math.Max(290, 160 + 44 * accounts.Count));
+        MinimumSize = new(620, Height);
         StartPosition = FormStartPosition.CenterParent;
         Font = new("Segoe UI", 10);
         ShowInTaskbar = false;

@@ -62,7 +62,7 @@ try
         Assert(rejected, "Peer private key cannot authenticate as operator");
     }
     string? priorDatabase = null; Guid? priorDataset = null;
-    foreach (string caseId in args.Contains("--benchmark") ? Array.Empty<string>() : selectedCase.Length == 0 ? DemoScenario.CaseIds : new[] { selectedCase })
+    foreach (string caseId in args.Contains("--benchmark") || args.Contains("--counter-d") ? Array.Empty<string>() : selectedCase.Length == 0 ? DemoScenario.CaseIds : new[] { selectedCase })
     {
         lastCaseStopVerified = false;
         var profile = DemoLan.CreateCase(session); await using var environment = new DemoEnvironment(profile); await using var scenario = new DemoScenario(environment, caseId);
@@ -90,6 +90,12 @@ try
             foreach (var node in session.Nodes) { var state = await rpc.Agent(node.Id, new { type = "STATUS" }); Assert(!state.GetProperty("hostAlive").GetBoolean() && !state.GetProperty("workerAlive").GetBoolean(), "Remote owned processes stopped S" + node.Id); }
             lastCaseStopVerified = true;
         }
+    }
+    if (args.Contains("--counter-d"))
+    {
+        await CounterDCase.Run(session, Assert);
+        lastCaseStopVerified = true;
+        results.Add(new { caseId = "COUNTER_D_REGRESSION", verdict = "PASS" });
     }
     if(args.Contains("--benchmark"))
     {

@@ -3,7 +3,7 @@ using De6.Client.Sdk;
 
 namespace De6.Client.Simulation;
 
-/// <summary>FAKE login for the demo only. The real login protocol is not implemented in this repository snapshot.</summary>
+/// <summary>Offline simulation login only. Real clients authenticate through the TLS login protocol.</summary>
 public static class DemoAuthenticator
 {
     public const string DemoPassword = "demo";
@@ -11,7 +11,7 @@ public static class DemoAuthenticator
     public static ClientSession Login(string username, string password, Guid datasetId)
     {
         string owner = (username ?? "").Trim().ToUpperInvariant();
-        if (owner is not ("A" or "B" or "C") || !CryptographicOperations.FixedTimeEquals(
+        if (owner is not ("A" or "B" or "C" or "D") || !CryptographicOperations.FixedTimeEquals(
                 System.Text.Encoding.UTF8.GetBytes(password ?? ""), System.Text.Encoding.UTF8.GetBytes(DemoPassword)))
             throw new UnauthorizedAccessException("Sai tài khoản hoặc mật khẩu quầy.");
         DateTimeOffset now = DateTimeOffset.UtcNow;

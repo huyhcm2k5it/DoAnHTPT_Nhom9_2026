@@ -40,6 +40,7 @@ internal static class LanChecks
                 File.WriteAllText(Path.Combine(repository, name), "fixture");
             var originalEndpoints = Enumerable.Range(1,3).Select(i => new De6.Contracts.NodeEndpoint(i,$"127.0.0.{20+i}",9001,9100)).ToArray();
             var session = DemoLan.Export(repository, sessions, originalEndpoints);
+            Check(session.Accounts.Keys.Order().SequenceEqual(new[] { "A", "B", "C", "D" }), "Controller provisions four independent counters");
             var sessionDir = Directory.GetParent(session.Root)!.FullName;
             foreach (var node in session.Nodes)
             {
@@ -48,6 +49,11 @@ internal static class LanChecks
                     File.ReadAllBytes(Path.Combine(session.Root,"source-manifest.json"))), "S3 manifest reaches each node package");
                 Check(De6.Contracts.ConfigurationFile.ReadServer(node.ServerConfig).Nodes.All(n => n.TlsName == $"de6-lan-s{n.NodeId}"),
                     "LAN endpoint uses stable TLS identity");
+                var nodePackage = DemoProfile.Load(Path.Combine(package,"profile.json"));
+                var tls = DemoJson.Read<System.Text.Json.JsonElement>(nodePackage.Nodes.Single(n=>n.Id==node.Id).TlsConfig);
+                Check(tls.GetProperty("accounts").EnumerateArray().Select(a => a.GetProperty("ownerId").GetString()).Order()
+                    .SequenceEqual(new[] { "A", "B", "C", "D" }), "Every Host receives D's password hash");
+                Check(!nodePackage.Accounts.ContainsKey("D"), "Node package excludes D's plaintext password");
             }
             var beforePins = session.Nodes.Select(n => n.Pin).ToArray();
             var beforeDataset = session.DatasetId;
@@ -74,6 +80,28 @@ internal static class LanChecks
             var snapshot = File.ReadAllBytes(updated.Path);
             try { DemoLan.Readdress(updated.Path, ["127.0.0.31","127.0.0.31","127.0.0.33"]); throw new Exception("Expected duplicate IP rejection"); }
             catch (InvalidDataException) { Check(File.ReadAllBytes(updated.Path).SequenceEqual(snapshot), "Invalid IP table leaves session untouched"); }
+            var clientBuild = Path.Combine(repository,"src","De6.Client.WinForms","bin","Release","net10.0-windows");
+            Directory.CreateDirectory(clientBuild);
+            File.WriteAllText(Path.Combine(clientBuild,"De6.Client.WinForms.exe"),"test fixture");
+            File.WriteAllText(Path.Combine(clientBuild,"unexpected.pfx"),"must not ship");
+            var caseProfile = DemoLan.CreateCase(updated);
+            var exported = DemoClientPackage.Export(caseProfile,4,Path.Combine(fixture,"client handoff"));
+            var c4 = De6.Contracts.ConfigurationFile.ReadClient(Path.Combine(exported,"c4.json"));
+            Check(c4.ClientId == 4 && c4.OwnerId == "D" && c4.DataDirectory == "data/clients/c4", "C4 has its own identity and pending directory");
+            Check(c4.DatasetId == caseProfile.DatasetId && c4.DatasetId != session.DatasetId, "C4 uses the selected case dataset");
+            Check(c4.Servers.Select(s=>s.NodeId).SequenceEqual(new[]{1,2,3}) && c4.Servers.Select(s=>s.Host).SequenceEqual(newIps), "C4 connects only to current S1/S2/S3");
+            Check(c4.Servers.All(s=>s.TlsName == $"de6-lan-s{s.NodeId}"), "C4 preserves TLS names");
+            Check(DemoJson.Read<Dictionary<int,string>>(Path.Combine(exported,"client-pins.json")).OrderBy(p=>p.Key)
+                .SequenceEqual(caseProfile.Nodes.ToDictionary(n=>n.Id,n=>n.Pin).OrderBy(p=>p.Key)), "C4 exports current certificate pins");
+            var packageFiles = Directory.GetFiles(exported,"*",SearchOption.AllDirectories);
+            Check(!packageFiles.Any(p=>p.EndsWith(".pfx") || Path.GetFileName(p)=="profile.json"), "Client package contains no private key or controller profile");
+            Check(packageFiles.All(p=>!caseProfile.Accounts.Values.Any(password=>File.ReadAllText(p).Contains(password))), "Client package contains no counter passwords");
+            Check(File.Exists(Path.Combine(exported,"Run.cmd")) && File.Exists(Path.Combine(exported,"README.txt")), "Client-only launch and instructions included");
+            var legacy = caseProfile with { Accounts = caseProfile.Accounts.Where(p=>p.Key!="D").ToDictionary() };
+            var rejectedDestination = Path.Combine(fixture,"legacy-export");
+            try { DemoClientPackage.Export(legacy,4,rejectedDestination); throw new Exception("Expected legacy D rejection"); }
+            catch (InvalidOperationException) { Check(!Directory.Exists(rejectedDestination), "Legacy session rejects C4 before creating a partial package"); }
+            Check(File.Exists(Path.Combine(DemoClientPackage.Export(legacy,2,rejectedDestination),"c2.json")), "Legacy C2 package remains supported");
         }
         finally { if (Directory.Exists(fixture)) Directory.Delete(fixture,true); }
         Console.WriteLine("LAN safeguards: " + checks + " passed."); return checks;

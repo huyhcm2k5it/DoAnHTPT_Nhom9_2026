@@ -94,15 +94,21 @@ public sealed class LanDashboardControl : UserControl
         {
             if (environment is null) return;
             var menu = new ContextMenuStrip(); for (int i = 1; i <= 3; i++) { int id = i; menu.Items.Add($"Mở quầy C{id} trên máy S{id}", null, async (_, _) => await Do(() => environment.OpenClient(id, operation?.Token ?? default))); }
-            menu.Items.Add("Xuất gói client C2 cho máy thứ tư", null, (_, _) =>
+            foreach (int counter in new[] { 4, 2 })
             {
-                using var folder = new FolderBrowserDialog { Description = "Chọn thư mục nhận gói client ca hiện tại" };
-                if (folder.ShowDialog(this) == DialogResult.OK)
+                int id = counter;
+                var item = menu.Items.Add(id == 4 ? "Xuất gói C4 / D cho máy thứ tư" : "Xuất gói C2 / B (quầy hiện có)", null, (_, _) =>
                 {
-                    try { var package = DemoClientPackage.Export(environment.Profile, 2, folder.SelectedPath); MessageBox.Show(this, package, "Gói client ca hiện tại"); }
-                    catch (Exception error) { MessageBox.Show(this,error.Message,"Không xuất được gói"); }
-                }
-            });
+                    using var folder = new FolderBrowserDialog { Description = "Chọn thư mục nhận gói client ca hiện tại" };
+                    if (folder.ShowDialog(this) == DialogResult.OK)
+                    {
+                        try { var package = DemoClientPackage.Export(environment.Profile, id, folder.SelectedPath); MessageBox.Show(this, package + "\nGửi mật khẩu quầy riêng qua mục Tài khoản quầy.", "Gói client ca hiện tại"); }
+                        catch (Exception error) { MessageBox.Show(this,error.Message,"Không xuất được gói"); }
+                    }
+                });
+                if (id == 4 && !environment.Profile.Accounts.ContainsKey("D"))
+                    item.ToolTipText = "Phiên cũ chưa có D. Tạo phiên LAN mới từ bản cập nhật trên cả ba máy.";
+            }
             menu.Show(client, new Point(0, client.Height)); await Task.CompletedTask;
         });
         report.Click += (_, _) => { if (scenario is not null) Process.Start(new ProcessStartInfo(Path.Combine(scenario.Folder, "report.html")) { UseShellExecute = true }); };

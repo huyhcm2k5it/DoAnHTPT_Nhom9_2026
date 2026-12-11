@@ -35,11 +35,11 @@ public static class ConfigurationValidator
     public static IReadOnlyList<string> Validate(ClientOptions options)
     {
         var errors = ValidateCommon(options.DatasetId, options.Servers);
-        if (options.ClientId is < 1 or > 3) errors.Add("ClientId must be 1, 2 or 3.");
+        if (options.ClientId is < 1 or > 4) errors.Add("ClientId must be 1, 2, 3 or 4.");
         if (string.IsNullOrEmpty(options.OwnerId) || !Regex.IsMatch(options.OwnerId, "\\A[A-Za-z0-9_-]{1,32}\\z"))
             errors.Add("OwnerId must contain 1..32 ASCII letters, digits, underscores or hyphens.");
-        if (options.ClientId is >= 1 and <= 3 && options.OwnerId != ((char)('A' + options.ClientId - 1)).ToString())
-            errors.Add("Template clients C1/C2/C3 must use owner A/B/C respectively.");
+        if (options.ClientId is >= 1 and <= 4 && options.OwnerId != ((char)('A' + options.ClientId - 1)).ToString())
+            errors.Add("Template clients C1/C2/C3/C4 must use owner A/B/C/D respectively.");
         ValidateDirectory(options.DataDirectory, $"data/clients/c{options.ClientId}", errors);
         return errors;
     }

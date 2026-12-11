@@ -30,7 +30,7 @@ public sealed record DemoProfile(Guid DatasetId, string ProfileId, string Root, 
         var root = System.IO.Path.GetFullPath(System.IO.Path.Combine(evidenceRoot, id));
         Directory.CreateDirectory(root);
         var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-        var accounts = new[] { "A", "B", "C" }.ToDictionary(x => x, _ => Convert.ToHexString(RandomNumberGenerator.GetBytes(12)));
+        var accounts = new[] { "A", "B", "C", "D" }.ToDictionary(x => x, _ => Convert.ToHexString(RandomNumberGenerator.GetBytes(12)));
         var pins = new Dictionary<int, string>(); var certs = new Dictionary<int, string>();
         for (int i = 1; i <= 3; i++)
         {
