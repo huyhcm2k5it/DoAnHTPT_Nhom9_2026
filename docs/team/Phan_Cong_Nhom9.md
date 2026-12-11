@@ -12,7 +12,7 @@ Nhóm hoàn thiện bản cơ sở bán vé một chuyến, 10 ghế, ba server 
 | Văn Khoa | K1–K3: framing TCP, xác minh TLS phía client, SDK/login và pending store; cung cấp API kết nối cho Host. | K4–K6: route/reconnect, `GET_RESULT`, WinForms, khôi phục pending và demo ba quầy. |
 | Cả nhóm | Chốt G0 bằng fixture chung; ghép `HOLD → Apply SQL → backup Apply → ACK` trên một primary và một backup. | Hoàn thiện G2 rồi tiếp tục G3–G5 theo phụ thuộc; chạy test, lưu record, hoàn thiện lý thuyết và demo. |
 
-Cuối mỗi tuần, mỗi người bàn giao code, lệnh kiểm thử và record thực tế, ghi rõ phần đã đạt, lỗi còn lại và phụ thuộc. Không chia lịch theo ngày. T01–T36 chỉ được đánh dấu PASS khi có đủ oracle và record.
+Cuối mỗi tuần, mỗi người bàn giao code, lệnh kiểm thử và record thực tế, ghi rõ phần đã đạt, lỗi còn lại và phụ thuộc. Không chia lịch theo ngày. Bộ demo chính thức gồm 15 ca tại [TEST_MATRIX](../testing/TEST_MATRIX.md): 10 ca Dashboard và 5 ca tay T01/T02/T03/T04/T09. Chỉ đánh dấu PASS khi có đủ oracle và record; hồi quy kỹ thuật giữ theo module, không thêm ca demo.
 
 Nguồn kỹ thuật là [thiết kế V13](../De6_Thiet_Ke_Trien_Khai_V13.md), đặc biệt mục 6–17 và 20–23. Hai tuần là kế hoạch làm việc, không phải bằng chứng hệ thống đã hoàn tất hoặc đạt CLO.
 
@@ -33,10 +33,10 @@ Mỗi người tự viết phần giải thích bằng lời của mình. Bài b
 
 | Người | Lý thuyết và tài liệu | Code gắn với lý thuyết | Trace/demo |
 | --- | --- | --- | --- |
-| Huy | ACID, tương tranh; sách mục 2.5, 2.5.1, 2.5.3, tr. 74–77; ND11 | Transaction Apply, log/result/projection và SQL oracle | Một transaction không để lại nửa Apply; T13, T19 |
-| Gia Quân | Loại trừ tập trung mục 2.3.3.1, tr. 56–57; primary-backup mục 2.8.5.2, tr. 106–107; ND7, ND14 | Coordinator, grant/release, gửi event và kiểm receipt | `LocalApplied → backup commit → ACK → Stable → FINAL`; T02, T10–T12, T29 |
-| Đức An | Bully mục 2.3.5.1, tr. 59; phục hồi mục 2.6.6, tr. 88; ND7, ND12 | Election, fencing, manifest, RecoveryContext và rejoin | `ELECTION → ANSWER → COORDINATOR`, sau đó đối chiếu hai participant; T22, T24–T25, T28 |
-| Văn Khoa | RPC mục 2.1.2, tr. 25–29; định danh mục 2.2.1, tr. 34; khách/chủ tin cậy mục 2.6.3, tr. 82–84; ND2/ND12 | Framing, SDK, pending, reconnect và WinForms | Lưu identity → gửi → UNKNOWN → `GET_RESULT` cùng RequestId; T17, T31, T34 |
+| Huy | ACID, tương tranh; sách mục 2.5, 2.5.1, 2.5.3, tr. 74–77; ND11 | Transaction Apply, log/result/projection và SQL oracle | Seed/SQL đúng và receipt sau commit; T01, T03, T11, T16, T20 |
+| Gia Quân | Loại trừ tập trung mục 2.3.3.1, tr. 56–57; primary-backup mục 2.8.5.2, tr. 106–107; ND7, ND14 | Coordinator, grant/release, gửi event và kiểm receipt | `LocalApplied → backup commit → ACK → Stable → FINAL`; T02, T07, T08, T10, T11, T29 |
+| Đức An | Bully mục 2.3.5.1, tr. 59; phục hồi mục 2.6.6, tr. 88; ND7, ND12 | Election, fencing, manifest, RecoveryContext và rejoin | `ELECTION → ANSWER → COORDINATOR`, sau đó đối chiếu hai participant; T18, T20, T22 |
+| Văn Khoa | RPC mục 2.1.2, tr. 25–29; định danh mục 2.2.1, tr. 34; khách/chủ tin cậy mục 2.6.3, tr. 82–84; ND2/ND12 | Framing, SDK, pending, reconnect và WinForms | Lưu identity → gửi → UNKNOWN → `GET_RESULT` cùng RequestId; T16, T17; giao diện T02, T03, T04, T09 |
 
 Sách nền tảng không thay giao thức V13. Nhóm phân biệt rõ mục 2.6.6 là Phục hồi, mục 2.6.5 là Cam kết phân tán. Cả bốn người đều hiểu coordinator, Bully và primary-backup.
 
@@ -84,7 +84,7 @@ Kiểm thử trọng tâm là ba quầy cùng giữ một ghế chỉ có một 
 
 4. **A4, manifest và fencing.** So sánh hai participant ở cùng prefix/hash/digest. Chỉ promotion sau fence và ghi/readback manifest; thiếu participant hoặc conflict thì giữ gate đóng.
 5. **A5, quyền replay.** Cấp `RecoveryContext` có RunId, nguồn/đích, target epoch và mốc prefix. Huy chỉ replay khi context hợp lệ được cài trên node đóng gate.
-6. **A6, rejoin và lỗi.** Kiểm node cũ có đuôi khác, lỗi giữa recovery, restart và stale candidate. Phối hợp Huy/ Gia Quân chạy record T20–T25, T28 và G3.
+6. **A6, rejoin và lỗi.** Kiểm node cũ có đuôi khác, lỗi giữa recovery, restart và stale candidate. Phối hợp Huy/ Gia Quân chạy record T18, T20, T22 và G3; các lỗi sâu hơn giữ ở hồi quy kỹ thuật của module.
 
 Kiểm thử trọng tâm là candidate không tự mở gate, peer giả NodeId bị chặn trước Apply, không promotion khi manifest/readback không khớp, rejoin không sao chép NodeId hay quyền phục vụ. Bảo vệ giới hạn Bully khi phân vùng.
 
@@ -124,7 +124,7 @@ Kiểm thử trọng tâm là frame chia/ghép, EOF/header lỗi, chứng thư k
 | G2 | Primary và backup thật, event/result bền vững trước FINAL | Gia Quân + Huy; Đức An xác minh quyền |
 | G3 | Ba server, crash, stale candidate và rejoin | Đức An + Huy + Gia Quân |
 | G4 | Bully, fencing, manifest, lỗi TCP/SQL và client restart | Đức An + Văn Khoa |
-| G5 | Ma trận T có record, báo cáo lý thuyết và demo được review | Cả nhóm |
+| G5 | Bộ 15 ca có record đúng phạm vi, báo cáo lý thuyết và demo được review | Cả nhóm |
 
 Mỗi PR nêu module/file, hợp đồng ảnh hưởng, cổng G, mã test T, lệnh chạy và trạng thái chưa đạt. Test fake phải ghi rõ là fake; không dùng build/smoke để tuyên bố durable Apply, FINAL hoặc chịu lỗi. Huy điều phối thứ tự tích hợp; chủ module tự viết và chạy test của mình. Phát hành qua PR `develop` → `main` chỉ sau G5.
 

@@ -1,68 +1,62 @@
-# Ma trận kiểm thử V13
+# Bộ kiểm thử demo chính thức: 15 ca
 
-Bổ sung V13: expiry60/schema3/mã vé/generation/SQL probe có tiêu chí T37–T58 tại [thiết kế mục20.2](../De6_Thiet_Ke_Trien_Khai_V13.md#202-ca-bổ-sung-cho-v13-và-tiêu-chí-nghiệm-thu). Kết quả bản sửa và giới hạn tại [V13 verification](V13_VERIFICATION.md); không coi bộ rút gọn 15 ca là đã bao phủ toàn bộ V13.
-Nguồn là [V13 mục 20](../De6_Thiet_Ke_Trien_Khai_V13.md). Bảng này dùng nghiệm thu trên ba máy LAN, mỗi máy có một Host, một SQL và một quầy. Trạng thái T01–T36 cần record của lần chạy ba máy. Các kết quả unit, SQL và TLS loopback được ghi theo phạm vi riêng trong [bằng chứng local](LOCAL_INTEGRATION_EVIDENCE.md).
+Chốt ngày 11/12/2026: nhóm dùng **đúng 15 ca demo**, gồm **10 ca Dashboard** và **5 ca thao tác tay**. Giữ nguyên mã để đối chiếu code, log và các record đã có; khoảng trống giữa các mã không phải ca còn thiếu.
 
-## Kiểm tra tự động và cấu hình
+- **Dashboard:** T07, T08, T10, T11, T16, T17, T18, T20, T22, T29.
+- **Thao tác tay:** T01, T02, T03, T04, T09.
 
-| Phạm vi | Lệnh/tiêu chí | Ý nghĩa |
-| --- | --- | --- |
-| Build | `scripts/build.ps1` trả 0 | Các project compile; chưa chứng minh booking |
-| Smoke và unit | `scripts/test.ps1 -Configuration Release` chạy các executable harness | Cấu hình, domain, SDK, Control, Host và transport được kiểm tra trên máy chạy test |
-| Server check | `scripts/start-server.ps1 -NodeId 1` đến `3`, thêm `-Check` | Cấu hình hợp lệ, RECOVERING/ServingEnabled=false rồi thoát |
-| Client check | `scripts/start-client.ps1 -ClientId 1` đến `3`, thêm `-Check` | Cấu hình hợp lệ rồi thoát, không mở UI |
+Đây là danh sách hiện hành cho phần trình bày, hướng dẫn demo và phân công thu bằng chứng. Các danh sách mở rộng trong lịch sử Git và báo cáo cũ dùng để truy vết lần kiểm tra trước, không bổ sung ca vào bộ demo này. Unit, SQL, TLS, expiry và các hồi quy kỹ thuật vẫn được giữ để kiểm tra implementation; số assertion của chúng không được tính thành số ca demo. Tab Hiệu năng là công cụ đo bổ trợ, không có mã ca riêng trong danh sách 15 ca.
 
-Kết quả thực của những lệnh này được ghi trong báo cáo kiểm chứng lần bàn giao; bảng này không tự xác nhận đã chạy trên mọi máy. `dotnet test` không tự khám phá executable smoke harness.
+## 1. Năm ca thao tác tay
 
-## Nghiệm thu nghiệp vụ và chịu lỗi
+Thực hiện bằng chế độ **Bán vé thủ công** và các quầy WinForms, theo [hướng dẫn từng ca](MANUAL_DEMO_TESTS.md). Người chạy ghi kết luận trong [mẫu record](TEST_RECORD_TEMPLATE.md); chế độ này không tự báo PASS.
 
-Mỗi test cần [record](TEST_RECORD_TEMPLATE.md), commit SHA, DatasetId, epoch, IP/node, timeout, điểm lỗi, RequestId/EventId/hash, log ba node và SQL oracle. PASS phải có reviewer và đường dẫn record. Các chủ trì sau chịu trách nhiệm tập hợp bằng chứng, người phối hợp vẫn viết test module mình. Thứ tự G0–G5 theo [phân công](../team/Phan_Cong_Nhom9.md).
-
-| ID | Tình huống V13 | Oracle bắt buộc | Chủ trì/phối hợp | Trạng thái / record |
+| ID | Tình huống | Điều kiện đạt | Chủ trì/phối hợp | Kết quả LAN / record |
 | --- | --- | --- | --- | --- |
-| T01 | Bootstrap đúng/sai dataset | Ba bản seed đúng; dữ liệu cũ không bị reset âm thầm | Huy | CHƯA CHẠY / — |
-| T02 | Ba quầy HOLD cùng ghế | Một OK_HELD; hai lỗi nghiệp vụ cố định | Gia Quân | CHƯA CHẠY / — |
-| T03 | HOLD rồi CONFIRM | Một ticket, ghế SOLD, reservation CONFIRMED | Gia Quân + Huy | CHƯA CHẠY / — |
-| T04 | HOLD rồi CANCEL rồi HOLD lại | Lịch sử giữ cũ CANCELLED; một giữ mới hợp lệ | Gia Quân + Huy | CHƯA CHẠY / — |
-| T05 | CONFIRM/CANCEL sai chủ | Không đổi ghế/vé, kết quả cố định nếu lệnh hợp lệ | Gia Quân | CHƯA CHẠY / — |
-| T06 | CONFIRM lại với ID cũ và ID mới | ID cũ cùng OK_SOLD; ID mới ALREADY_CONFIRMED cùng ticket | Gia Quân | CHƯA CHẠY / — |
-| T07 | Retry đồng thời cùng RequestId | Một event/result, không thêm tác động | Gia Quân | CHƯA CHẠY / — |
-| T08 | Cùng RequestId đổi nội dung/chủ | REQUEST_CONFLICT; không ghi đè | Gia Quân | CHƯA CHẠY / — |
-| T09 | Bán đủ 10 ghế và yêu cầu dư | Tối đa 10 ticket, không bán lại SOLD | Gia Quân + Huy | CHƯA CHẠY / — |
-| T10 | Local commit rồi mất replication | Không FINAL, không đọc trạng thái local; lệnh sau không chạy | Gia Quân + Huy | CHƯA CHẠY / — |
-| T11 | Backup Apply rồi mất ACK | Retry APPEND không Apply lần hai; đủ chứng cứ thì trả cùng result | Huy + Gia Quân | CHƯA CHẠY / — |
-| T12 | Chỉ chặn một ACK, backup khác ACK được | Có thể FINAL với ACK hợp lệ còn lại | Gia Quân | CHƯA CHẠY / — |
-| T13 | Kill primary trước local SQL commit | Không có nửa transaction; retry cùng identity | Huy | CHƯA CHẠY / — |
-| T14 | Kill primary sau local commit trước replica | Không mất FINAL trước đó; xử lý đuôi chưa FINAL đúng quy tắc | Huy + Gia Quân | CHƯA CHẠY / — |
-| T15 | Kill primary sau backup Apply trước ACK | Survivor có event phải được giữ/nhân bản trước READY | Huy + Đức An | CHƯA CHẠY / — |
-| T16 | Kill primary sau ACK trước response | GET_RESULT sau phục hồi trả đúng result | Huy + Văn Khoa | CHƯA CHẠY / — |
-| T17 | Mất response FINAL và kill/restart client | Pending resolve cùng TicketId/ReservationId | Văn Khoa | CHƯA CHẠY / — |
-| T18 | Candidate stale, survivor khác mới hơn | Candidate lấy lịch sử từ survivor, không chọn DB theo ID | Đức An + Huy | CHƯA CHẠY / — |
-| T19 | SQL exception sau commit nhưng client thư viện báo lỗi | Dừng gate; tra RequestId, không tạo event thứ hai | Huy | CHƯA CHẠY / — |
-| T20 | Backup crash và rejoin | Freeze, replay, hash/digest cùng K; NodeId không bị copy | Huy + Đức An | CHƯA CHẠY / — |
-| T21 | Node cũ có đuôi khác ở LogIndex được dùng lại | Archive/repair; epoch/event/hash cũ bị từ chối | Huy + Đức An | CHƯA CHẠY / — |
-| T22 | Mất heartbeat, old primary vẫn chạy | Không promote khi chưa fence | Đức An | CHƯA CHẠY / — |
-| T23 | Partition với primary ở mỗi phía | Hành vi đúng hai dòng ma trận lỗi; không hai writer | Đức An + Gia Quân | CHƯA CHẠY / — |
-| T24 | Hai node đồng thời bầu, mất ANSWER/COORDINATOR | Tái bầu, hội tụ khi hai node liên lạc ổn định; chưa tự mở gate | Đức An | CHƯA CHẠY / — |
-| T25 | Crash trong ghi manifest ở participant thứ nhất | Cả hai đóng quyền; tiếp tục cùng RunId rồi mới mở | Đức An + Huy | CHƯA CHẠY / — |
-| T26 | Chỉ còn một participant hợp lệ | Không mở quyền/FINAL ghi mới | Đức An | CHƯA CHẠY / — |
-| T27 | ACK cũ/sai event/sai hash | Không tăng StableIndex | Gia Quân | CHƯA CHẠY / — |
-| T28 | GAP, duplicate và prefix conflict | Replay đúng mốc; duplicate ACK; conflict đóng gate | Huy + Đức An | CHƯA CHẠY / — |
-| T29 | GET_SEATS xen giữa LocalApplied và Stable | Không trả snapshot chưa công bố hoặc mốc sai | Gia Quân | CHƯA CHẠY / — |
-| T30 | Đối soát K khi đang có yêu cầu mới | Freeze trước; dữ liệu và result cùng K | Huy + Đức An | CHƯA CHẠY / — |
-| T31 | Frame chia/gộp, EOF, size ngoài giới hạn | Không lệch JSON/frame, đóng kết nối đúng, không sửa nghiệp vụ | Văn Khoa | CHƯA CHẠY / — |
-| T32 | Queue đầy/socket mất sau bắt đầu operation | RETRY_LATER trước nhận; operation đã bắt đầu không bị bỏ | Văn Khoa + Gia Quân | CHƯA CHẠY / — |
-| T33 | Giả peer/owner/leader hint | Không vượt xác thực hoặc đổi quyền ghi | Đức An + Văn Khoa | CHƯA CHẠY / — |
-| T34 | Pending dataset cũ hoặc hai client dùng cùng store | Từ chối dataset, khóa store; không replay chéo | Văn Khoa | CHƯA CHẠY / — |
-| T35 | Restart ba process với dữ liệu còn | Không tự mở bán; bảo toàn FINAL sau đối soát | Đức An + Huy + Văn Khoa | CHƯA CHẠY / — |
-| T36 | Một node chưa sẵn sàng rồi thêm lỗi | Dừng đúng giới hạn, không báo chịu được hai lỗi | Đức An | CHƯA CHẠY / — |
+| T01 | Bootstrap và kiểm tra dataset ba node | Ba node đúng DatasetId, đúng NodeId riêng, đủ 10 ghế seed; chỉ phục vụ sau bootstrap hợp lệ; dữ liệu không khớp bị từ chối thay vì reset | Huy | CHƯA GHI NHẬN / — |
+| T02 | Ba quầy HOLD cùng ghế | Chính xác một OK_HELD; hai quầy còn lại bị từ chối do ghế bận; một reservation giữ ghế | Gia Quân | CHƯA GHI NHẬN / — |
+| T03 | HOLD rồi CONFIRM | Xác nhận trước hạn tạo đúng một ticket; ghế SOLD, reservation CONFIRMED; ba replica hội tụ | Gia Quân + Huy | CHƯA GHI NHẬN / — |
+| T04 | HOLD rồi CANCEL rồi HOLD lại | Lượt cũ CANCELLED; ghế được giữ lại bằng lượt mới với ReservationId mới; chưa tạo ticket | Gia Quân + Huy | CHƯA GHI NHẬN / — |
+| T09 | Bán đủ 10 ghế và kiểm tra yêu cầu dư | Đúng 10 ticket, mỗi ghế một vé; không giữ/mua lại ghế SOLD | Gia Quân + Huy | CHƯA GHI NHẬN / — |
 
-## Điều kiện chạy và kết luận
+## 2. Mười ca Dashboard
 
-Các hồi quy L01-L06 bổ sung theo V13 mục 20.1 được chạy local bằng executable harness. L01 kiểm tra blackhole peer và bầu ứng viên; L02 kiểm tra payload/pending v1; L03 kiểm tra GET_RESULT ràng buộc hash qua SDK/Host/coordinator; L04 kiểm tra đối soát quá giới hạn cũ, receipt sai, lỗi tạm, conflict, freeze và shutdown; đợt 02/12 bổ sung lịch thực thi Freeze ngay giữa kiểm tra pending và xử lý conflict; L05 kiểm tra lịch sử nghiệp vụ hữu hạn với ba quầy; L06 kiểm tra metadata chẩn đoán qua wire. Record nằm trong LOCAL_INTEGRATION_EVIDENCE.md. PASS local của L01-L06 không đổi trạng thái nghiệm thu LAN của T01-T36.
+Danh sách khớp `DemoScenario.CaseIds` trong code. Dùng **Chuẩn bị ca → Chạy bước tiếp**; xác nhận riêng các bước bootstrap/promotion được ứng dụng yêu cầu. Không gửi thêm giao dịch tay vào ca tự động vì oracle cần đúng lịch sử của kịch bản.
 
-G1 có thể kiểm tra domain/SQL cục bộ nhưng không đủ nghiệm thu FINAL theo cấu hình ba bản sao. G2 cần primary+backup thật để kiểm tra durable result/ACK. G3–G4 cần đủ ba server, ba DB độc lập, client thật và fault hooks đúng mốc; mọi đợt lỗi bắt đầu từ ba bản đã đồng bộ. Một node chưa rejoin xong rồi thêm lỗi phải dừng theo T36.
+| ID | Tình huống | Điều kiện đạt | Chủ trì/phối hợp | Kết quả LAN / record |
+| --- | --- | --- | --- | --- |
+| T07 | Retry đồng thời cùng RequestId | Giữ owner/hash/payload; một event/result; mọi FINAL trả cùng kết quả gốc | Gia Quân | CHƯA GHI NHẬN / — |
+| T08 | Cùng RequestId đổi nội dung/chủ | REQUEST_CONFLICT; không ghi đè hoặc tạo thêm tác động | Gia Quân | CHƯA GHI NHẬN / — |
+| T10 | Primary local commit nhưng mất replication | APPEND tới cả hai Backup bị chặn; chưa FINAL, chưa công bố Stable; mutation sau không vượt qua | Gia Quân + Huy | CHƯA GHI NHẬN / — |
+| T11 | Backup commit nhưng mất ACK | S1 commit rồi mất ACK, APPEND tới S2 bị chặn để không có receipt thay thế; sau gỡ lỗi trả cùng result, không Apply trùng; có bước bắt kịp S2 công khai | Huy + Gia Quân | CHƯA GHI NHẬN / — |
+| T16 | Primary crash sau receipt, trước response | Writer cũ đã dừng; đối soát/phục hồi rồi GET_RESULT cùng identity trả kết quả đã lưu | Huy + Văn Khoa | CHƯA GHI NHẬN / — |
+| T17 | Mất response rồi restart client worker | Pending ghi trước gửi, khôi phục và resolve cùng RequestId/ReservationId/TicketId; không tạo lệnh mới để né UNKNOWN | Văn Khoa | CHƯA GHI NHẬN / — |
+| T18 | Candidate còn sống nhưng thiếu dữ liệu | Bully chọn S2; S2 phải lấy lịch sử mới hơn từ S1, audit và activation trước khi được phục vụ | Đức An + Huy | CHƯA GHI NHẬN / — |
+| T20 | Backup crash rồi Rejoin | Primary và Backup còn lại vẫn FINAL hợp lệ; node quay lại RECOVERING rồi replay/audit, giữ NodeId riêng trước BACKUPREADY | Huy + Đức An | CHƯA GHI NHẬN / — |
+| T22 | Mất heartbeat nhưng Primary cũ vẫn sống | Có candidate nhưng promotion bị từ chối đúng lý do thiếu fencing; không tạo writer thứ hai | Đức An | CHƯA GHI NHẬN / — |
+| T29 | Đọc xen giữa LocalApplied và Stable | GET_SEATS chờ hoặc không trả projection chưa công bố; sau Stable đọc đúng trạng thái và mốc | Gia Quân | CHƯA GHI NHẬN / — |
 
-Record tách rõ LocalApplied, Stable và FINAL; chứng minh cùng event/hash/result ở hai nơi trước FINAL. T10/T29 không đạt nếu chỉ chứng minh không bán trùng mà vẫn lộ projection chưa Stable. T22/T23 không đạt nếu candidate tự mở ghi khi chưa fence. T18/T20/T21/T25/T30/T35 phải giữ prefix, kết quả đã FINAL, metadata/NodeId và manifest đúng quy tắc V13.
+## 3. Thứ tự chạy và bằng chứng
 
-Dùng CHƯA CHẠY khi chưa thực hiện; BLOCKED khi thiếu tiền điều kiện/hạ tầng; FAIL khi quan sát sai oracle; PASS chỉ khi evidence đủ và được review. Khi đổi hợp đồng, SQL, authority hoặc framing, ghi phạm vi test cần chạy lại và record commit mới. Không thay lịch sử FAIL cũ bằng dòng PASS thiếu giải thích.
+1. Xác minh cùng bản chạy, ba Agent kết nối và SQL local khỏe. Ghi commit, session/DatasetId và topology thật.
+2. Chạy T01 trước, sau đó các ca tay T02/T03/T04. Chạy T09 cuối phần nghiệp vụ trên ca mới để bắt đầu từ 10 ghế trống.
+3. Chạy từng ca Dashboard trên dữ liệu riêng do **Chuẩn bị ca** tạo; giữ dữ liệu và bằng chứng ca cũ. Không trộn hai mục đích trong cùng ca.
+4. Thu log ba node, phản hồi client/worker, SQL oracle và report. Với ca phục hồi, thu thêm fencing, participant, RunId/checkpoint và manifest.
+5. Đối chiếu event/result và K/hash/digest sau khi các replica hội tụ. FINAL chỉ đòi Primary cùng ít nhất một Backup lưu bền; audit cuối ca mới kiểm tra đủ ba replica hội tụ.
+6. Dừng ca và xác minh Host/quầy/worker thuộc ca đã dừng; Agent và SQL có thể tiếp tục chạy để chuẩn bị ca sau.
+
+**Các mốc phải phân biệt:** LocalApplied là ghi SQL local; Stable là mốc đủ điều kiện công bố; FINAL là kết quả trả về client, có thể thành công hoặc lỗi nghiệp vụ. UNKNOWN chưa xác định kết quả, không đồng nghĩa giao dịch thất bại.
+
+Dùng CHƯA GHI NHẬN khi chưa có record của lượt LAN đang nghiệm thu, BLOCKED khi thiếu tiền điều kiện, FAIL khi sai oracle, PASS khi bằng chứng đủ và được review. Bảng không tự xác nhận đã chạy trên ba laptop. Kết quả local/loopback trước đó vẫn nằm trong [hồ sơ kiểm chứng](V13_VERIFICATION.md) và các báo cáo theo ngày, giữ nguyên phạm vi và kết luận cũ.
+
+## 4. Kiểm tra kỹ thuật hỗ trợ
+
+| Phạm vi | Lệnh hoặc tài liệu | Ý nghĩa |
+| --- | --- | --- |
+| Build | `scripts/build.ps1 -Configuration Release` | Kiểm tra biên dịch |
+| Smoke và unit | `scripts/test.ps1 -Configuration Release` | Hồi quy cấu hình, Domain, SDK, Control, Host và transport |
+| SQL | `scripts/test-huy-sql.ps1` | Kiểm tra lưu trữ, transaction và fixture SQL theo hướng dẫn của script |
+| Tự động local | `scripts/test-demo-local.ps1 -Case ALL -ApprovePrimary` | Chạy đúng 10 ca Dashboard trên profile LOCAL mới; không vận hành cụm LAN thật |
+| LAN Dashboard | [Hướng dẫn LAN](../operations/DEMO_CONTROL_LAN.md) | Thu record đúng ba máy/SQL local cho từng ca |
+
+Giữ nguyên nghiệp vụ HOLD 60 giây, EXPIRE, mã vé, TLS và các điều kiện authority của [V13](../De6_Thiet_Ke_Trien_Khai_V13.md). Việc chốt 15 ca demo không thay thuật toán, không xóa hồi quy kỹ thuật và không chứng minh mọi lịch thực thi đều đúng.

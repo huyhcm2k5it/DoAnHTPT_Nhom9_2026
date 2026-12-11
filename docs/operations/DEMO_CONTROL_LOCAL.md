@@ -32,7 +32,11 @@ Cần giải phóng các cổng trên trước khi chuẩn bị ca. Chương tr�
 
 Mặc định profile và bằng chứng nằm trong `%USERPROFILE%\Documents\ChatGPT\Phân tán\LocalDemo\<ProfileId>`. `profile.json` và PFX chứa thông tin bí mật: giữ local, không gửi nguyên profile hay commit vào Git. Báo cáo HTML/JSON và ảnh UI không chứa mật khẩu. Database/profile cũ được giữ nguyên để điều tra; không có reset tự động khi chuyển ca.
 
-## Mười ca và điều kiện quan trọng
+## Bộ demo chính thức: 10 Dashboard + 5 thao tác tay
+
+Tab Local tự động có đúng 10 mã bên dưới, cùng danh sách với tab LAN. Năm ca tay T01/T02/T03/T04/T09 được hướng dẫn riêng trong [MANUAL_DEMO_TESTS](../testing/MANUAL_DEMO_TESTS.md), dùng chế độ Bán vé thủ công của tab LAN và các quầy; không chèn giao dịch tay vào scenario tự động. Danh sách/record hiện hành tại [TEST_MATRIX](../testing/TEST_MATRIX.md).
+
+### Mười ca Dashboard và điều kiện quan trọng
 
 - **T07:** cùng owner, RequestId, hash, payload; hai kết nối; một event/result.
 - **T08:** cùng RequestId đổi nội dung hoặc owner đều phải REQUEST_CONFLICT.

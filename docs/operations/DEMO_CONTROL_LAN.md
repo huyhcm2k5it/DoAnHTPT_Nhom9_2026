@@ -71,13 +71,26 @@ Có thể xuất bộ qua dòng lệnh với IP trong cấu hình LAN:
 .\scripts\prepare-lan-demo.ps1
 ```
 
-## Chạy ca và demo lại
+## Bộ demo chính thức: 15 ca
+
+- **10 ca Dashboard:** T07, T08, T10, T11, T16, T17, T18, T20, T22, T29.
+- **5 ca thao tác tay:** T01, T02, T03, T04, T09; theo [hướng dẫn từng ca](../testing/MANUAL_DEMO_TESTS.md).
+
+Điều kiện đạt và phân công tại [TEST_MATRIX](../testing/TEST_MATRIX.md). Các báo cáo kiểm chứng cũ giữ nguyên kết quả; unit/SQL/TLS/expiry là hồi quy kỹ thuật, không làm tăng số ca demo. Tab Hiệu năng là công cụ bổ trợ ngoài danh sách ca.
+
+### Chạy năm ca thao tác tay
+
+Kết nối đủ ba Agent → **Bán vé thủ công** → kiểm tra Host RECOVERING/SQL → **Mở bán vé** và xác nhận bootstrap → chờ đúng vai trò phục vụ → **Tài khoản quầy** → **Mở quầy bán vé**. Chọn C1/C2/C3 để mở trên đúng máy S1/S2/S3; gói C2 cho máy thứ tư được xuất theo ca đang chạy.
+
+Người chạy thực hiện T01/T02/T03/T04, chạy T09 cuối trên ca mới và ghi record. Chế độ thủ công không tự chấm PASS. Dừng ca trước khi đổi sang kịch bản tự động, giữ DB và bằng chứng cũ.
+
+## Chạy ca Dashboard và demo lại
 
 1. Chọn T07/T08/T10/T11/T16/T17/T18/T20/T22/T29, bấm **Chuẩn bị ca mới**.
 2. Dashboard kiểm tra cả ba agent cùng session và cùng source hash. Mỗi agent tạo đúng một DB mới trên SQL local của máy mình: `De6_DemoLan_<CaseProfileId>_S1/S2/S3`. Mỗi ca có DatasetId nghiệp vụ mới để tách pending/cache của lượt cũ. Session mTLS của agent giữ ổn định. DB của những lượt trước được giữ nguyên.
 3. Ba Host được mở ở RECOVERING. Bấm **Xác nhận & cấp quyền** rồi Yes để bootstrap bộ seed mới. S3 ban đầu là Primary.
 4. Bấm **Chạy bước kế tiếp**, quan sát bảng/log. Các bước promotion vẫn yêu cầu operator xác nhận và có bằng chứng đã dừng writer cũ; timeout mạng không được coi là fence.
-5. **Mở quầy** mở một trong ba client trên máy điều phối. Tài khoản A/B/C của bộ demo nằm ở **Tài khoản / Copy**, khác với tài khoản của cụm LAN cũ. Khi chạy ca tự động không nhập thêm giao dịch tay vì oracle cần dữ liệu riêng của ca.
+5. Khi cần kiểm tra cửa sổ quầy, **Mở quầy bán vé** chọn đúng máy S1/S2/S3; tài khoản A/B/C ở **Tài khoản quầy** của phiên đang chọn. Trong ca tự động không gửi thêm giao dịch tay vì oracle cần dữ liệu riêng của ca; dùng chế độ thủ công cho năm ca tay.
 6. Xem **Báo cáo** sau khi đủ bước. Worker T17, SQL và bằng chứng dừng tiến trình được lấy từ agent trên máy tương ứng, không đọc đường dẫn từ xa như file local.
 7. Bấm **Dừng ca LAN** (hoặc **Hủy và dừng** khi bước đang chạy). Chương trình gỡ hook có thể truy cập, dừng Host/worker của đúng ca, xác minh trạng thái từ ba agent. Agent và DB được giữ lại. Nếu mất liên lạc, báo chưa xác minh dừng sạch; không giả định server đã tắt.
 8. Muốn dữ liệu sạch để demo lại: sau khi dừng ca, chọn ca rồi **Chuẩn bị ca mới**. Ba DB mới bắt đầu từ seed, không DELETE/TRUNCATE hoặc xóa DB cũ. Không cần chuyển gói agent lần nữa nếu IP/TLS/code không đổi.
