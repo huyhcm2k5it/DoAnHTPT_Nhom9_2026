@@ -13,6 +13,19 @@ public static class DemoEvidence
         CanonicalProtocol.DeserializeBusinessResult(JsonSerializer.SerializeToUtf8Bytes(left)) ==
         CanonicalProtocol.DeserializeBusinessResult(JsonSerializer.SerializeToUtf8Bytes(right));
 
+    public static void RequireDuplicateReplies(IEnumerable<JsonElement> replies, JsonElement durable)
+    {
+        if (durable.GetProperty("status").GetString() != "FINAL")
+            throw new DemoAssertionException("Duplicate lookup did not reach FINAL.");
+        foreach (var reply in replies)
+        {
+            var status = reply.GetProperty("status").GetString();
+            if (status == "UNKNOWN") continue;
+            if (status != "FINAL" || !SameBusinessResult(reply.GetProperty("result"), durable.GetProperty("result")))
+                throw new DemoAssertionException("Duplicate FINAL replies differ from the durable result.");
+        }
+    }
+
     public static StableSnapshot ParseSeats(JsonElement reply) => ReadModelCodec.ParseSeats(JsonSerializer.SerializeToUtf8Bytes(reply));
 
     public static void RequireSameSeats(JsonElement baseline, JsonElement reply)

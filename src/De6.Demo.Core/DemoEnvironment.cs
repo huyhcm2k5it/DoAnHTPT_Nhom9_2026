@@ -58,9 +58,9 @@ public sealed class DemoEnvironment(DemoProfile profile) : IAsyncDisposable
                         throw new InvalidOperationException("Stop the active agent-owned case on S" + n.Id + " before preparing another case.");
                 }
                 lanAttached = true;
-                foreach (var n in profile.Nodes) Check(await Rpc.Agent(n.Id, new { type = "PREPARE_CASE" }, token));
-                foreach (var n in profile.Nodes) Check(await Rpc.Agent(n.Id, new { type = "START_HOST" }, token));
-                foreach (var n in profile.Nodes) await WaitForHost(n.Id, token);
+                await Task.WhenAll(profile.Nodes.Select(async n => Check(await Rpc.Agent(n.Id, new { type = "PREPARE_CASE" }, token))));
+                await Task.WhenAll(profile.Nodes.Select(async n => Check(await Rpc.Agent(n.Id, new { type = "START_HOST" }, token))));
+                await Task.WhenAll(profile.Nodes.Select(n => WaitForHost(n.Id, token)));
                 return;
             }
             if (profile.Mode != "LOCAL") throw new InvalidOperationException("Only controller profiles can operate a cluster.");

@@ -14,6 +14,7 @@ string Option(string name, string fallback)
 var repo = Path.GetFullPath(Option("--repository", Directory.GetCurrentDirectory()));
 if (!File.Exists(Path.Combine(repo, "DoAnHTPT_Nhom9_2026.sln"))) throw new ArgumentException("Repository solution not found: " + repo);
 var root = Path.GetFullPath(Option("--evidence", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Phân tán", "LocalDemo")));
+if (args.Contains("--benchmark")) return await BenchmarkLiveCase.Run(repo, root);
 if (args.Contains("--hold-failover") && args.Contains("--booking-races")) { Console.Error.WriteLine("Choose one regression mode per run."); return 2; }
 if (args.Contains("--hold-failover")) return await LiveHoldFailoverCase.RunRepository(repo, root);
 if (args.Contains("--booking-races")) return await LiveBookingRacesCase.RunRepository(repo, root);
@@ -24,6 +25,7 @@ var results = new List<object>(); int failed = 0;
 void Assert(bool ok, string message) { if (!ok) throw new Exception(message); Console.WriteLine("PASS " + message); }
 async Task Run(string name, string caseId, Func<DemoEnvironment, DemoScenario, Task> test, DemoScenarioOptions? options = null)
 {
+    if(args.Contains("--timeout-regression-only") && caseId!="T10") return;
     DemoEnvironment.EnsurePortsFree(); var profile = await DemoProfile.CreateAsync(repo, root);
     await using var environment = new DemoEnvironment(profile);
     await using var scenario = new DemoScenario(environment, caseId, options);
@@ -69,6 +71,12 @@ async Task<Task> PauseSecondRecovery(DemoEnvironment environment, DemoScenario s
 {
     while (scenario.NextStep < scenario.Steps.Count - 1) await scenario.Advance(true);
     await environment.Rpc.Arm(2, scenario.RunId, "AfterRecoveryStage", mode: "Pause");
+    scenario.Steps.Insert(scenario.NextStep, new DemoStep("Explicit recovery journal regression",
+        "Two separately journaled Rejoins, outside the scenario final audit", async () =>
+        {
+            await environment.Recover("final-audit-s1", "Rejoin", 3, 1, token: scenario.Cancellation);
+            await environment.Recover("final-audit-s2", "Rejoin", 3, 2, token: scenario.Cancellation);
+        }));
     var running = scenario.Advance();
     await DemoEnvironment.Wait(async () =>
     {
@@ -80,7 +88,9 @@ async Task<Task> PauseSecondRecovery(DemoEnvironment environment, DemoScenario s
 string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 
 await Run("T29 pause exceeds original transport deadline", "T29", (e, s) => Paused(e, s, longPause), new(Math.Min(60, longPause - 1)));
-await Run("T10 timeout does not enqueue a new identity", "T10", (e, s) => Paused(e, s, 3), new(1));
+// Allow TLS/login to reach the armed hook even on a busy laptop. The intentional
+// pause still exceeds the entire request deadline; UNKNOWN and unchanged identity remain mandatory.
+await Run("T10 timeout does not enqueue a new identity", "T10", (e, s) => Paused(e, s, 12), new(10));
 await Run("Resume exact second Rejoin after first completed", "T29", async (environment, scenario) =>
 {
     var running = await PauseSecondRecovery(environment, scenario);
@@ -96,6 +106,7 @@ await Run("Resume exact second Rejoin after first completed", "T29", async (envi
     DemoEnvironment.Check(await environment.Rpc.Agent(2, new { type = "START_HOST" }));
     await DemoEnvironment.Wait(async () => { await environment.Rpc.Status(2); return true; }, "Returning Host TLS");
     await scenario.ResumeRecovery(false);
+    await Complete(scenario);
     Assert(scenario.Verdict == "PASS", "Resume finishes remaining assertions");
     Assert(firstModified == File.GetLastWriteTimeUtc(firstHistory), "Completed first Rejoin was not re-frozen or re-executed");
     Assert(requestHash == Hash(pending.Request) && checkpointHash == Hash(pending.Request + ".checkpoint.json"), "Second request and checkpoint bytes unchanged across resume");

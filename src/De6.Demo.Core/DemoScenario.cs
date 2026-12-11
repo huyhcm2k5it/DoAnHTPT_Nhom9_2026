@@ -1,4 +1,5 @@
 using System.Net;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using De6.Contracts;
@@ -36,6 +37,7 @@ public sealed class DemoScenario : IAsyncDisposable
     public void MarkCleanup(string status) { Cleanup = status; Save(); }
     public bool RecoveryNeedsAuthority => Environment.PendingNeedsAuthority || NextStep < Steps.Count && Steps[NextStep].RequiresAuthority;
     public bool CanResumeRecovery => !lifetime.IsCancellationRequested && Verdict == "BLOCKED" && Environment.HasPendingRecovery && NextStep < Steps.Count;
+    public CancellationToken Cancellation => lifetime.Token;
     public void CancelActiveStep() => lifetime.Cancel();
     public async Task ResumeRecovery(bool authorityApproved)
     {
@@ -57,6 +59,7 @@ public sealed class DemoScenario : IAsyncDisposable
     }
     public event Action<string>? Changed;
     private readonly List<object> trace = [];
+    private readonly List<object> durations = [];
     private readonly SemaphoreSlim stepGate = new(1, 1);
     private readonly CancellationTokenSource lifetime = new();
     private readonly Task renew;
@@ -86,13 +89,14 @@ public sealed class DemoScenario : IAsyncDisposable
             var step = Steps[NextStep];
             if (step.RequiresAuthority && !authorityApproved) throw new UnauthorizedAccessException("Operator approval is required for this authority action.");
             Verdict = "RUNNING"; Log("GO", step.Title); Save();
+            var stepWatch = Stopwatch.StartNew();
             try
             {
                 await CheckExpired(); await step.Execute(); lifetime.Token.ThrowIfCancellationRequested(); await CheckExpired(); Log("DONE", step.Title); NextStep++;
                 Verdict = NextStep == Steps.Count ? "PASS" : "READY";
             }
             catch (Exception e) { Verdict = e is DemoAssertionException ? "FAIL" : "BLOCKED"; Error = e.Message; Log(Verdict, e.GetType().Name + ": " + e.Message); throw; }
-            finally { Save(); }
+            finally { lock (trace) durations.Add(new { step = step.Title, elapsedMs = stepWatch.Elapsed.TotalMilliseconds, verdict = Verdict }); Save(); }
         }
         finally { stepGate.Release(); }
     }
@@ -109,7 +113,8 @@ public sealed class DemoScenario : IAsyncDisposable
                 {
                     var replies = await Task.WhenAll(Hold(3), Hold(3)); Evidence("concurrent-replies", replies);
                     Assert(replies.All(x => Status(x) is "FINAL" or "UNKNOWN"), "Unexpected duplicate response.");
-                    await WaitStable(3, 1); Final(await Result(3)); await OneEvent();
+                    await WaitStable(3, 1); var durable = await Result(3); Final(durable);
+                    DemoEvidence.RequireDuplicateReplies(replies, durable); await OneEvent();
                 }); break;
             case "T08":
                 Add("Gửi lệnh gốc", "Một HOLD được FINAL", async () => { Final(await Hold(3)); await OneEvent(); });
@@ -198,7 +203,26 @@ public sealed class DemoScenario : IAsyncDisposable
                     var reply = await MutationOutcome(); Evidence("missing-ack-response", reply); Assert(Status(reply) != "FINAL", "FINAL without receipt."); await AssertUnstable();
                 });
                 Add("Gỡ chặn ACK và replication", "Retry không Apply lần hai; cùng business result", async () =>
-                { await rpc.Release(1, RunId); await rpc.Release(3, RunId); await WaitStable(3, 1, 40); Final(await Result(3)); await OneEvent(); }); break;
+                {
+                    await rpc.Release(3, RunId); await rpc.Release(1, RunId);
+                    await WaitStable(3, 1, 40); Final(await Result(3));
+                    foreach (int id in new[] { 1, 3 })
+                    {
+                        var sql = await Sql(id, "ack-restored");
+                        DemoEvidence.RequireSingleHoldWithOptionalExpiry(sql, Environment.Profile.DatasetId, RequestId);
+                        Assert(DemoEvidence.SameBusinessResult(StoredResult(sql), expectedResult!.Value),
+                            "ACK retry changed the durable result.");
+                    }
+                });
+                Add("Bắt kịp Backup S2 bị chặn riêng", "Ghi nhận độ trễ; Rejoin tường minh nếu cần; đủ ba bản sao", async () =>
+                {
+                    var before = await Snapshot("before-explicit-catchup");
+                    bool lagging = before[1].GetProperty("audit").GetProperty("localAppliedIndex").GetInt64() <
+                        before[2].GetProperty("audit").GetProperty("localAppliedIndex").GetInt64();
+                    Evidence("catchup-policy", new { lagging, automaticRepairInFinalAudit = false });
+                    if (lagging) await Environment.Recover("t11-rejoin-s2", "Rejoin", 3, 2, token: lifetime.Token);
+                    await OneEvent();
+                }); break;
             case "T16":
                 Add("Giữ FINAL sau khi đã có receipt", "SQL có kết quả; response chưa gửi tới client", async () =>
                 {
@@ -264,28 +288,9 @@ public sealed class DemoScenario : IAsyncDisposable
             var observed = await DemoStatusObservation.ReadAsync(token => rpc.Status(3, token), lifetime.Token);
             Evidence("final-authority-status", observed);
             int primary = observed.GetProperty("acceptedLeaderId").GetInt32();
-            JsonElement? frozenSource = null;
-            foreach (int backup in Environment.Profile.Nodes.Select(n => n.Id).Where(id => id != primary))
-            {
-                string key = "final-audit-s" + backup;
-                await Environment.Recover(key, "Rejoin", primary, backup, token: lifetime.Token);
-                var histories = DemoJson.Read<JsonElement>(Path.Combine(Environment.Profile.Root, "recovery", key + ".json.histories.json"));
-                Evidence("frozen-audit-s" + backup, histories);
-                Assert(histories.EnumerateArray().All(h => h.GetProperty("frozen").GetBoolean() && h.GetProperty("auditVerified").GetBoolean()), "Final history was not frozen and audited.");
-                var source = histories.EnumerateArray().Single(h => h.GetProperty("nodeId").GetInt32() == primary).Clone();
-                if (frozenSource is { } earlier)
-                {
-                    long earlierIndex = earlier.GetProperty("lastAppliedIndex").GetInt64();
-                    var checkpoint = source.GetProperty("checkpoints").EnumerateArray()
-                        .SingleOrDefault(p => p.GetProperty("index").GetInt64() == earlierIndex);
-                    Assert(source.GetProperty("lastAppliedIndex").GetInt64() >= earlierIndex &&
-                        checkpoint.ValueKind == JsonValueKind.Object &&
-                        checkpoint.GetProperty("headHash").GetString() == earlier.GetProperty("headHash").GetString() &&
-                        checkpoint.GetProperty("businessDigest").GetString() == earlier.GetProperty("businessDigest").GetString(),
-                        "Later final audit does not extend the exact earlier audited prefix.");
-                }
-                frozenSource = source;
-            }
+            await Ready(primary);
+            Evidence("final-audit-policy", new { readOnly = true, automaticRejoin = false,
+                note = "Compare natural convergence after the scenario's explicit recovery steps; never repair before deciding PASS." });
             JsonElement[] snapshots = [];
             await DemoEnvironment.Wait(async () =>
             {
@@ -303,9 +308,6 @@ public sealed class DemoScenario : IAsyncDisposable
             Assert(audits.Select(a => a.GetProperty("localAppliedIndex").GetInt64()).Distinct().Count() == 1 &&
                 audits.Select(a => a.GetProperty("headHash").GetString()).Distinct().Count() == 1 &&
                 audits.Select(a => a.GetProperty("digest").GetString()).Distinct().Count() == 1, "Replicas have different K/hash/digest.");
-            long frozenIndex = frozenSource!.Value.GetProperty("lastAppliedIndex").GetInt64();
-            string frozenHash = Convert.ToHexString(Convert.FromBase64String(frozenSource.Value.GetProperty("headHash").GetString()!));
-            string frozenDigest = Convert.ToHexString(Convert.FromBase64String(frozenSource.Value.GetProperty("businessDigest").GetString()!));
             foreach (var snapshot in snapshots)
             {
                 if (CaseId == "T22")
@@ -314,14 +316,12 @@ public sealed class DemoScenario : IAsyncDisposable
                         snapshot.GetProperty("audit").GetProperty("localAppliedIndex").GetInt64() == 0,
                         "Refused promotion created business data.");
                 else
+                {
                     DemoEvidence.RequireSingleHoldWithOptionalExpiry(snapshot, Environment.Profile.DatasetId, RequestId);
-                var audit = snapshot.GetProperty("audit");
-                long currentIndex = audit.GetProperty("localAppliedIndex").GetInt64();
-                bool extendsPrefix = frozenIndex == 0 || snapshot.GetProperty("events").EnumerateArray().Any(e =>
-                    e.GetProperty("LogIndex").GetInt64() == frozenIndex && e.GetProperty("EventHash").GetString() == frozenHash);
-                Assert(currentIndex >= frozenIndex && extendsPrefix &&
-                    (currentIndex != frozenIndex || audit.GetProperty("digest").GetString() == frozenDigest),
-                    "Live SQL does not preserve the final frozen prefix.");
+                    Assert(expectedResult is not null && DemoEvidence.SameBusinessResult(StoredResult(snapshot), expectedResult.Value),
+                        "Observed FINAL differs from SQL's original result.");
+                }
+
             }
             Cleanup = "READY_FOR_NEXT_CASE";
         });
@@ -415,12 +415,14 @@ public sealed class DemoScenario : IAsyncDisposable
     }
     private async Task CheckExpired()
     {
-        foreach (var n in Environment.Profile.Nodes)
+        await Task.WhenAll(Environment.Profile.Nodes.Select(async n =>
         {
-            JsonElement status; try { status = await rpc.Admin(n.Id, new { type = "ADMIN_DEMO_STATUS", runId = RunId }); } catch (Exception) { continue; }
+            JsonElement status;
+            try { status = await rpc.Admin(n.Id, new { type = "ADMIN_DEMO_STATUS", runId = RunId }, lifetime.Token, timeout: 2); }
+            catch (Exception) when (!lifetime.IsCancellationRequested) { return; }
             if (status.TryGetProperty("events", out var events) && events.EnumerateArray().Any(e => e.GetProperty("category").GetString() == "demo_lease_expired" && e.GetProperty("runId").GetGuid() == RunId))
                 throw new InvalidOperationException("Fault lease expired; this run is BLOCKED. Preserve evidence.");
-        }
+        }));
     }
     private readonly object evidenceGate = new();
     private void Evidence(string name, object value)
@@ -452,7 +454,8 @@ public sealed class DemoScenario : IAsyncDisposable
             error = Error,
             sourceManifest = Path.Combine(Environment.Profile.Root, "source-manifest.json"),
             steps = Steps.Select(s => new { s.Title, s.Expected, s.RequiresAuthority }),
-            events
+            events,
+            durations = durations.ToArray()
         };
         Evidence("report", report);
         var html = "<!doctype html><meta charset='utf-8'><title>" + CaseId + "</title><style>body{font:16px Segoe UI;max-width:1000px;margin:40px auto}pre{white-space:pre-wrap;background:#f4f6fa;padding:20px}</style><h1>" + CaseId + " — " + Names[CaseId] + "</h1><p>" + (Environment.Profile.Mode == "LOCAL" ? "LOCAL · ba tiến trình · chung máy và SQL instance" : "LAN · agent từng node · SQL local từng máy; nếu chạy mô phỏng cùng máy phải ghi rõ trong báo cáo") + "</p><pre>" + WebUtility.HtmlEncode(JsonSerializer.Serialize(report, DemoJson.Options)) + "</pre>";

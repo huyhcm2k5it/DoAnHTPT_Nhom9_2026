@@ -20,6 +20,16 @@ internal static class Program
             var folder = Path.GetFullPath(args[evidence + 1]); Directory.CreateDirectory(folder);
             form.Shown += async (_, _) => { try { await form.RunLanSmoke(args[lanSmoke + 1], folder); } catch (Exception ex) { Environment.ExitCode = 1; De6.Demo.DemoJson.Save(Path.Combine(folder, "ui-error.json"), new { error = ex.ToString() }); } finally { form.Close(); } };
         }
+        int benchmarkSmoke = Array.IndexOf(args, "--benchmark-ui-smoke");
+        if(benchmarkSmoke >= 0)
+        {
+            int evidence = Array.IndexOf(args, "--ui-evidence");
+            if(benchmarkSmoke+1>=args.Length || evidence<0 || evidence+1>=args.Length || !args.Contains("--approve-primary")) return;
+            var folder=Path.GetFullPath(args[evidence+1]); Directory.CreateDirectory(folder);
+            form.Shown += async (_,_) => {try {await form.RunLanBenchmarkSmoke(args[benchmarkSmoke+1],folder);}
+                catch(Exception ex){Environment.ExitCode=1;DemoJson.Save(Path.Combine(folder,"ui-error.json"),new {error=ex.ToString()});}
+                finally {form.Close();}};
+        }
         int smoke = Array.IndexOf(args, "--ui-smoke");
         if (smoke >= 0)
         {

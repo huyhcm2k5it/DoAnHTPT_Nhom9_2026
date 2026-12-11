@@ -55,6 +55,7 @@ public sealed class NodeAgent
     }
     private readonly SemaphoreSlim gate = new(1, 1);
     private DemoProcess? host, worker, client;
+    private Guid? benchmarkRun;
     private readonly CancellationTokenSource stop = new();
     public async Task Run(CancellationToken token)
     {
@@ -177,10 +178,53 @@ public sealed class NodeAgent
                 if (host is not null) await host.Stop();
                 if (worker?.Alive != true) UnlockArtifacts();
                 return DemoJson.Element(new { status = "OK", nodeId, caseProfileId = activeProfile.ProfileId, activeProfile.DatasetId, observedUtc = DateTimeOffset.UtcNow, fenced = host?.Alive != true, process = host?.Record });
+            case "BENCHMARK_PREPARE":
+                if (host?.Alive != true || worker?.Alive == true || client?.Alive == true)
+                    throw new InvalidOperationException("Benchmark needs a running Host and no active client/worker on this node.");
+                var benchJob = p.GetProperty("job").Deserialize<BenchmarkJob>(DemoJson.Options) ?? throw new InvalidDataException("Missing benchmark job.");
+                benchJob.Validate();
+                if(!activeProfile.Accounts.ContainsKey(((char)('A'+nodeId-1)).ToString()))
+                    throw new InvalidOperationException("This older node package lacks its benchmark counter account. Export a new LAN session with the updated dashboard and install each node package; never copy another counter password.");
+                if (benchJob.NodeId != nodeId) throw new InvalidDataException("Wrong counter for this Agent.");
+                var benchFolder = BenchmarkFiles.WorkerFolder(activeProfile, benchJob.RunId, nodeId);
+                if (Directory.Exists(benchFolder)) throw new InvalidOperationException("Benchmark RunId already exists; retain its evidence.");
+                VerifyBuild(); LockArtifacts(); worker?.Dispose();
+                Directory.CreateDirectory(benchFolder);
+                BenchmarkFiles.Save(Path.Combine(benchFolder, "job.json"), benchJob);
+                BenchmarkFiles.Save(Path.Combine(benchFolder, "state.json"),
+                    new BenchmarkState(benchJob.RunId, activeProfile.DatasetId, nodeId, benchJob.Workload, benchJob.Requests, "PREPARING", 0, []));
+                benchmarkRun = benchJob.RunId;
+                worker = new("dotnet", new[] { activeProfile.Dll("De6.Demo.Worker"), "--profile", activeProfile.Path,
+                    "--benchmark", Path.Combine(benchFolder, "job.json") }, activeProfile.Root,
+                    Path.Combine(benchFolder, "worker-" + DateTime.UtcNow.ToString("HHmmssfff")));
+                return DemoJson.Element(new { status = "OK", nodeId, runId = benchmarkRun });
+            case "BENCHMARK_STATUS":
+            case "BENCHMARK_GO":
+            case "BENCHMARK_STOP":
+                var benchId = p.GetProperty("runId").GetGuid();
+                if (benchId == Guid.Empty || benchId != benchmarkRun) throw new InvalidOperationException("Benchmark does not own this worker.");
+                var benchPath = BenchmarkFiles.WorkerFolder(activeProfile, benchId, nodeId);
+                if (type == "BENCHMARK_GO")
+                {
+                    var current = BenchmarkFiles.ReadState(Path.Combine(benchPath,"state.json"));
+                    if (current.Phase != "READY" || worker?.Alive != true) throw new InvalidOperationException("Worker is not READY.");
+                    File.WriteAllText(Path.Combine(benchPath, "go"), "GO");
+                }
+                if (type == "BENCHMARK_STOP")
+                {
+                    File.WriteAllText(Path.Combine(benchPath, "stop"), "STOP");
+                    var limit = System.Diagnostics.Stopwatch.StartNew();
+                    while (worker?.Alive == true && limit.Elapsed < TimeSpan.FromSeconds(4)) await Task.Delay(100, token);
+                    if (worker?.Alive == true) await worker.Stop();
+                    if (worker?.Alive == true) throw new IOException("Worker stop unverified.");
+                }
+                return DemoJson.Element(new { status = "OK", workerAlive = worker?.Alive == true,
+                    state = BenchmarkFiles.ReadState(Path.Combine(benchPath, "state.json")) });
             case "START_WORKER":
                 VerifyBuild();
                 LockArtifacts();
                 if (worker?.Alive == true) throw new InvalidOperationException("Worker is already running."); worker?.Dispose();
+                benchmarkRun = null;
                 var job = p.GetProperty("job").Deserialize<WorkerJob>(DemoJson.Options) ?? throw new InvalidDataException("Missing job.");
                 if (job.RunId == Guid.Empty || job.RequestId == Guid.Empty || job.Seat is < 1 or > 10 || job.Action is not ("Send" or "Resolve")) throw new InvalidDataException("Invalid worker job.");
                 var folder = Path.Combine(activeProfile.Root, "workers", job.RunId.ToString("N")); Directory.CreateDirectory(folder);

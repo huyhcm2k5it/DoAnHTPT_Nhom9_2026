@@ -180,6 +180,11 @@ public sealed class DashboardForm : Form
         next.Text = scenario is not null && scenario.NextStep < scenario.Steps.Count && scenario.Steps[scenario.NextStep].RequiresAuthority ? "Xác nhận & cấp quyền" : "Chạy bước kế tiếp";
     }
     private void Log(string message) { timeline.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + message + "\n"); if (timeline.Lines.Length > 400) timeline.Lines = timeline.Lines.TakeLast(300).ToArray(); timeline.SelectionStart = timeline.TextLength; timeline.ScrollToCaret(); }
+    public async Task RunLanBenchmarkSmoke(string controllerPath, string directory)
+    {
+        if(Controls[0] is TabControl tabs) tabs.SelectedIndex=1;
+        await lan.RunBenchmarkSmoke(controllerPath,directory);
+    }
     public async Task RunLanSmoke(string controllerPath, string directory)
     {
         if (Controls[0] is TabControl tabs) tabs.SelectedIndex = 1;
@@ -206,6 +211,9 @@ public sealed class DashboardForm : Form
             // Exercise the same Do/RequestStop handlers as the buttons, while a real recovery is paused.
             cases.SelectedIndex = Array.IndexOf(DemoScenario.CaseIds, "T29"); await Prepare();
             while (scenario!.NextStep < scenario.Steps.Count - 1) await scenario.Advance(true);
+            scenario.Steps.Insert(scenario.NextStep, new DemoStep("Explicit recovery cancellation regression",
+                "Pause a real Rejoin outside the normal read-only final audit",
+                () => environment!.Recover("ui-cancel-rejoin", "Rejoin", 3, 2, token: scenario.Cancellation)));
             await environment!.Rpc.Arm(2, scenario.RunId, "AfterRecoveryStage", mode: "Pause");
             var running = Do(() => scenario.Advance());
             await DemoEnvironment.Wait(async () =>

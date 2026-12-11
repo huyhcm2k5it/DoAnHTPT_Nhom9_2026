@@ -242,6 +242,8 @@ Seed, event/result và hash lịch sử được bảo toàn khi nâng V13. FINA
 | Phân công nhóm | [Chi tiết bốn thành viên](docs/team/Phan_Cong_Nhom9.md), [bản Word](docs/team/Phan_Cong_Nhiem_Vu_Nhom9_4_Thanh_Vien.docx) |
 | Quy trình tích hợp | [Git workflow](docs/team/Git_Workflow.md) |
 | Lý thuyết gắn với code | [Huy](docs/report/01_huy_giao_tac.md), [Gia Quân](docs/report/02_gia_quan_loai_tru.md), [Đức An](docs/report/03_duc_an_bully.md), [Văn Khoa](docs/report/05_van_khoa_truyen_thong.md) |
+| Biên bản chốt kiểm thử | [Kết quả và giới hạn ngày 11/12](docs/testing/FINAL_DEMO_REVIEW_20261211.md) |
+| Benchmark trên Dashboard | [Cách chạy và đọc số đo thật](docs/testing/BENCHMARK_DASHBOARD.md) |
 | Nhân bản và phục hồi | [Phần báo cáo chung](docs/report/04_primary_backup_phuc_hoi.md) |
 
 ## Thành viên

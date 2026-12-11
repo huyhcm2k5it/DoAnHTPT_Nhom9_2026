@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Text;
+using System.Runtime.InteropServices;
+using System.ComponentModel;
 
 namespace De6.Demo;
 
@@ -37,7 +39,7 @@ public sealed class DemoProcess : IDisposable
         string? actual = null;
         for (int attempt = 0; attempt < 40 && actual is null; attempt++)
         {
-            try { actual = process.MainModule?.FileName; } catch (InvalidOperationException) { }
+            try { actual = ImagePath(process); } catch (InvalidOperationException) { }
             if (actual is null) Thread.Sleep(25);
         }
         if (actual is null)
@@ -48,6 +50,20 @@ public sealed class DemoProcess : IDisposable
         Record = new(process.Id, process.StartTime.ToUniversalTime().Ticks, Path.GetFullPath(actual), string.Join(' ', info.ArgumentList));
         DemoJson.Save(logPrefix + ".process.json", Record); process.BeginOutputReadLine(); process.BeginErrorReadLine();
     }
+    // MainModule may briefly be ntdll.dll during Windows loader startup.
+    // Query the executable image attached to the owned process handle instead.
+    private static string? ImagePath(Process value)
+    {
+        if (!OperatingSystem.IsWindows()) return value.MainModule?.FileName;
+        var buffer = new StringBuilder(32768);
+        int size = buffer.Capacity;
+        if (!QueryFullProcessImageName(value.Handle, 0, buffer, ref size))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        return Path.GetFullPath(buffer.ToString());
+    }
+    [DllImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageName(IntPtr processHandle, int flags, StringBuilder name, ref int size);
     public async Task<int> Wait(CancellationToken token = default) { await process.WaitForExitAsync(token); process.WaitForExit(); return process.ExitCode; }
     public async Task Stop()
     {
@@ -58,7 +74,7 @@ public sealed class DemoProcess : IDisposable
             try
             {
                 if (process.Id != Record.Pid || process.StartTime.ToUniversalTime().Ticks != Record.StartUtcTicks ||
-                    !string.Equals(process.MainModule?.FileName, Record.Executable, StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(ImagePath(process), Record.Executable, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Process identity changed; refusing to stop.");
                 process.Kill(); await process.WaitForExitAsync();
             }

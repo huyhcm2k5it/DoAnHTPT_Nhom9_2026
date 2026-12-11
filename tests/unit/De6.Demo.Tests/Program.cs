@@ -1,6 +1,26 @@
 using System.Text.Json;
 using De6.Contracts;
 using De6.Demo;
+if (args.Contains("--process-identity"))
+{
+    string root = Path.Combine(Path.GetTempPath(), "de6-process-identity-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(root);
+    string executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
+    for (int i = 0; i < 40; i++)
+    {
+        using var child = new DemoProcess(executable, new[] { "/d", "/c", "for /L %i in (1,1,1000000000) do @rem" },
+            root, Path.Combine(root, i.ToString()));
+        try
+        {
+            if (!string.Equals(child.Record.Executable, executable, StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Loader module recorded instead of executable.");
+            await Task.WhenAll(child.Stop(), child.Stop());
+            if (child.Alive) throw new Exception("Owned process did not stop.");
+        }
+        finally { await child.Stop(); }
+    }
+    Console.WriteLine("PASS 40 verified launch/concurrent-stop cycles"); return 0;
+}
 int checks = 0;
 void Assert(bool condition, string name) { if (!condition) throw new Exception(name); checks++; }
 void Reject(Action action, string name) { try { action(); } catch (Exception e) when (e is ArgumentException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException) { checks++; return; } throw new Exception(name); }
@@ -39,6 +59,10 @@ try
     Reject(() => DemoFaults.Control(Command("ADMIN_DEMO_ARM", append, leaseSeconds: 0)), "Unbounded/invalid lease rejected");
 }
 finally { Environment.SetEnvironmentVariable("DE6_DEMO_PROFILE", previous); File.Delete(path); Directory.Delete(folder); }
+var durableReply = DemoJson.Element(new { status = "FINAL", result = Result(reservation.ToString("D")) });
+DemoEvidence.RequireDuplicateReplies([durableReply, DemoJson.Element(new { status = "UNKNOWN" })], durableReply); checks++;
+try { DemoEvidence.RequireDuplicateReplies([DemoJson.Element(new { status = "FINAL", result = Result(Guid.NewGuid().ToString()) })], durableReply); throw new Exception("Mismatch escaped"); } catch (DemoAssertionException) { checks++; }
+checks += BenchmarkChecks.Run();
 checks += await HardeningChecks.Run();
 checks += await RegressionChecks.Run();
 checks += LanChecks.Run();
