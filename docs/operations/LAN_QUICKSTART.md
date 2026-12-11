@@ -69,6 +69,10 @@ Mỗi thẻ server phân biệt Agent với Host bán vé. ONLINE nghĩa là v�
 Chế độ thủ công không tự báo PASS và không chạy ca tiêm lỗi. Xác nhận mua là mô phỏng, không chuyển tiền. Để kiểm thử có bằng chứng, chọn một ca Txx và Chuẩn bị ca; dữ liệu ca trước được giữ lại. Dừng ca đóng Host/quầy do ca sở hữu, giữ Agent và SQL. Không đổi IP khi đang có giao dịch chưa xác định hoặc ca phục hồi dở.
 Biên bản mới: [kiểm thử giao diện, Dashboard và bán vé ngày 10/12](../testing/LAN_UI_REVIEW_20261210.md).
 
+## Máy thứ tư chỉ chạy client C4 / D
+
+Phiên LAN mới tạo tài khoản A/B/C/D; cụm vẫn chỉ S1/S2/S3. Khi ca đã mở bán, chọn **Mở quầy bán vé → Xuất gói C4 / D cho máy thứ tư**, gửi cả thư mục và gửi riêng mật khẩu D trong **Tài khoản quầy**. Máy nhận cài .NET Desktop Runtime 10 x64 rồi chạy `Run.cmd`, không cần SQL/Agent/repository. Cả ba server phải cho IP máy đó vào cổng client 9001. Với phiên cũ chưa có D, cập nhật đồng bộ và tạo phiên LAN mới một lần; tạo ca mới trong phiên cũ không bổ sung tài khoản. Xem [các bước S3 và máy An](CLIENT_C4.md).
+
 ## Bộ demo chính thức: 10 Dashboard + 5 thao tác tay
 
 - **Dashboard:** T07, T08, T10, T11, T16, T17, T18, T20, T22, T29. Chọn mã, Chuẩn bị ca rồi chạy từng bước; xác nhận riêng khi bootstrap/promotion.

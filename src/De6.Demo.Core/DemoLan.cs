@@ -55,7 +55,7 @@ public static class DemoLan
         var id = Guid.NewGuid().ToString("N")[..12]; var dataset = Guid.NewGuid();
         var session = Path.GetFullPath(Path.Combine(root, id)); var controller = Path.Combine(session, "controller"); Directory.CreateDirectory(controller);
         var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-        var accounts = new[] { "A", "B", "C" }.ToDictionary(x => x, _ => Convert.ToHexString(RandomNumberGenerator.GetBytes(12)));
+        var accounts = new[] { "A", "B", "C", "D" }.ToDictionary(x => x, _ => Convert.ToHexString(RandomNumberGenerator.GetBytes(12)));
         if (endpoints.Length != 3 || !endpoints.Select(n => n.NodeId).Order().SequenceEqual(new[] { 1, 2, 3 })) throw new ArgumentException("Exactly three endpoints required.");
         var nodes = endpoints.OrderBy(n => n.NodeId).Select(n => new DemoNode(n.NodeId, n.Host, n.ClientPort, n.PeerPort, agentPort, $"De6_DemoLan_{id}_S{n.NodeId}",
             Path.Combine(controller, $"s{n.NodeId}.json"), Path.Combine(controller, $"c{n.NodeId}.json"), "", "", new string('0', 64))).ToArray();

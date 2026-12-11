@@ -2,7 +2,9 @@
 
 **Đồ án Các hệ thống phân tán, PTIT · Nhóm 9 · Giảng viên: ThS. Lê Ngọc Bảo**
 
-Mô phỏng **một chuyến tàu, 10 ghế, ba quầy bán vé và ba server**. Dự án tập trung vào xử lý tương tranh, giao tác, truyền thông tin cậy, nhân bản và phục hồi dữ liệu theo [thiết kế V13](docs/De6_Thiet_Ke_Trien_Khai_V13.md).
+Mô phỏng **một chuyến tàu, 10 ghế, ba server và các quầy C1/A, C2/B, C3/C**, có thể thêm **C4/D trên máy chỉ chạy client**. Dự án tập trung vào xử lý tương tranh, giao tác, truyền thông tin cậy, nhân bản và phục hồi dữ liệu theo [thiết kế V13](docs/De6_Thiet_Ke_Trien_Khai_V13.md).
+
+Máy thứ tư nhận gói C4 xuất từ Dashboard, cài .NET Desktop Runtime 10 x64 rồi mở `Run.cmd`; không cần SQL hoặc Agent. Xem [hướng dẫn S3 bàn giao và An chạy C4](docs/operations/CLIENT_C4.md). Phiên mới hỗ trợ A/B/C/D; phiên cũ A/B/C tiếp tục dùng được.
 
 **C# / .NET 10** &nbsp; **WinForms** &nbsp; **SQL Server** &nbsp; **TCP / TLS**
 

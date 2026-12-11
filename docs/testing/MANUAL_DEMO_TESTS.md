@@ -7,7 +7,7 @@ Bộ demo chính thức gồm đúng **5 ca tay T01/T02/T03/T04/T09** và **10 c
 1. Chạy ba Agent theo [LAN_QUICKSTART](../operations/LAN_QUICKSTART.md), kết nối đủ S1/S2/S3 trên Dashboard.
 2. Chọn **Bán vé thủ công**. Dashboard chuẩn bị ba Host và DB riêng, chưa cấp quyền bán vé.
 3. Kiểm tra DatasetId/NodeId/SQL, bấm **Mở bán vé**, đọc và xác nhận bootstrap. Chờ S3 PRIMARYREADY, S1/S2 BACKUPREADY và SQL khỏe.
-4. Dùng **Tài khoản quầy** để lấy thông tin đúng phiên. **Mở quầy bán vé** mở C1/A, C2/B, C3/C trên laptop tương ứng. Nếu dùng quầy C2 trên máy thứ tư, xuất đúng gói client của ca đang chạy; mỗi process dùng pending store riêng.
+4. Dùng **Tài khoản quầy** để lấy thông tin đúng phiên. **Mở quầy bán vé** mở C1/A, C2/B, C3/C trên laptop tương ứng. Máy thứ tư có thể chạy quầy độc lập **C4/D** bằng mục **Xuất gói C4 / D cho máy thứ tư** (phiên mới đã có D); vẫn hỗ trợ xuất C2/B của quầy hiện có. Xuất đúng gói ca đang chạy, mỗi process dùng pending store riêng. Xem [bàn giao C4](../operations/CLIENT_C4.md). T02 chính thức giữ ba quầy như dưới đây; kiểm tra thêm bốn quầy là phép bổ trợ, không thêm mã ca demo.
 5. Thu ảnh giao diện, log và SQL đọc bằng [mẫu record](TEST_RECORD_TEMPLATE.md). Chỉ thao tác trên ca thủ công, không gửi thêm lệnh vào ca Dashboard đang tự động gây lỗi.
 
 Thực hiện từng ca trên bộ dữ liệu phù hợp. Khi cần 10 ghế trống cho lượt mới, dừng ca rồi chuẩn bị một ca thủ công mới; DB cũ được giữ lại. Ghế HELD có hạn 60 giây nên T02/T03/T04 cần hoàn thành thao tác trước hạn để không lẫn với expiry.
