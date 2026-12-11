@@ -68,3 +68,10 @@ Mỗi thẻ server phân biệt Agent với Host bán vé. ONLINE nghĩa là v�
 
 Chế độ thủ công không tự báo PASS và không chạy ca tiêm lỗi. Xác nhận mua là mô phỏng, không chuyển tiền. Để kiểm thử có bằng chứng, chọn một ca Txx và Chuẩn bị ca; dữ liệu ca trước được giữ lại. Dừng ca đóng Host/quầy do ca sở hữu, giữ Agent và SQL. Không đổi IP khi đang có giao dịch chưa xác định hoặc ca phục hồi dở.
 Biên bản mới: [kiểm thử giao diện, Dashboard và bán vé ngày 10/12](../testing/LAN_UI_REVIEW_20261210.md).
+
+## Bộ demo chính thức: 10 Dashboard + 5 thao tác tay
+
+- **Dashboard:** T07, T08, T10, T11, T16, T17, T18, T20, T22, T29. Chọn mã, Chuẩn bị ca rồi chạy từng bước; xác nhận riêng khi bootstrap/promotion.
+- **Thao tác tay:** T01, T02, T03, T04, T09. Chọn Bán vé thủ công, mở bán rồi thao tác quầy theo [hướng dẫn năm ca](../testing/MANUAL_DEMO_TESTS.md); người chạy/reviewer ghi record.
+
+Danh sách, điều kiện đạt và phân công dùng chung tại [TEST_MATRIX](../testing/TEST_MATRIX.md). Không trộn giao dịch tay vào ca tự động. Unit/SQL/TLS/expiry và tab Hiệu năng là công cụ kiểm chứng bổ trợ, không thêm ca vào bộ 15 ca demo.

@@ -544,88 +544,26 @@ Các lập luận là kiểm tra thuật toán trong mô hình đã nêu. Chươ
 
 ## 20 Kế hoạch kiểm thử và điều kiện đạt
 
-| ID | Tình huống | Oracle bắt buộc |
+**Bộ demo chính thức chốt ngày 11/12/2026 có đúng 15 ca: 10 ca Dashboard và 5 ca thao tác tay.** Danh sách và điều kiện đạt dùng chung tại [TEST_MATRIX](testing/TEST_MATRIX.md); giữ nguyên mã để đối chiếu code và record.
+
+| Hình thức | Mã ca hiện hành | Cách thực hiện |
 | --- | --- | --- |
-| T01 | Bootstrap đúng/sai dataset | Ba bản seed đúng; dữ liệu cũ không bị reset âm thầm |
-| T02 | Ba quầy HOLD cùng ghế | Một OK_HELD; hai lỗi nghiệp vụ cố định |
-| T03 | HOLD rồi CONFIRM | Một ticket, ghế SOLD, reservation CONFIRMED |
-| T04 | HOLD rồi CANCEL rồi HOLD lại | Lịch sử giữ cũ CANCELLED; một giữ mới hợp lệ |
-| T05 | CONFIRM/CANCEL sai chủ | Không đổi ghế/vé, kết quả cố định nếu lệnh hợp lệ |
-| T06 | CONFIRM lại với ID cũ và ID mới | ID cũ cùng OK_SOLD; ID mới ALREADY_CONFIRMED cùng ticket |
-| T07 | Retry đồng thời cùng RequestId | Một event/result, không thêm tác động |
-| T08 | Cùng RequestId đổi nội dung/chủ | REQUEST_CONFLICT; không ghi đè |
-| T09 | Bán đủ 10 ghế và yêu cầu dư | Tối đa 10 ticket, không bán lại SOLD |
-| T10 | Local commit rồi mất replication | Không FINAL, không đọc trạng thái local; lệnh sau không chạy |
-| T11 | Backup Apply rồi mất ACK | Retry APPEND không Apply lần hai; đủ chứng cứ thì trả cùng result |
-| T12 | Chỉ chặn một ACK, backup khác ACK được | Có thể FINAL với ACK hợp lệ còn lại |
-| T13 | Kill primary trước local SQL commit | Không có nửa transaction; retry cùng identity |
-| T14 | Kill primary sau local commit trước replica | Không mất FINAL trước đó; xử lý đuôi chưa FINAL đúng quy tắc |
-| T15 | Kill primary sau backup Apply trước ACK | Survivor có event phải được giữ/nhân bản trước READY |
-| T16 | Kill primary sau ACK trước response | GET_RESULT sau phục hồi trả đúng result |
-| T17 | Mất response FINAL và kill/restart client | Pending resolve cùng TicketId/ReservationId |
-| T18 | Candidate stale, survivor khác mới hơn | Candidate lấy lịch sử từ survivor, không chọn DB theo ID |
-| T19 | SQL exception sau commit nhưng client thư viện báo lỗi | Dừng gate; tra RequestId, không tạo event thứ hai |
-| T20 | Backup crash và rejoin | Freeze, replay, hash/digest cùng K; NodeId không bị copy |
-| T21 | Node cũ có đuôi khác ở LogIndex được dùng lại | Archive/repair; epoch/event/hash cũ bị từ chối |
-| T22 | Mất heartbeat, old primary vẫn chạy | Không promote khi chưa fence |
-| T23 | Partition với primary ở mỗi phía | Hành vi đúng hai dòng ma trận lỗi; không hai writer |
-| T24 | Hai node đồng thời bầu, mất ANSWER/COORDINATOR | Tái bầu, hội tụ khi hai node liên lạc ổn định; chưa tự mở gate |
-| T25 | Crash trong ghi manifest ở participant thứ nhất | Cả hai đóng quyền; tiếp tục cùng RunId rồi mới mở |
-| T26 | Chỉ còn một participant hợp lệ | Không mở quyền/FINAL ghi mới |
-| T27 | ACK cũ/sai event/sai hash | Không tăng StableIndex |
-| T28 | GAP, duplicate và prefix conflict | Replay đúng mốc; duplicate ACK; conflict đóng gate |
-| T29 | GET_SEATS xen giữa LocalApplied và Stable | Không trả snapshot chưa công bố hoặc mốc sai |
-| T30 | Đối soát K khi đang có yêu cầu mới | Freeze trước; dữ liệu và result cùng K |
-| T31 | Frame chia/gộp, EOF, size ngoài giới hạn | Không lệch JSON/frame, đóng kết nối đúng, không sửa nghiệp vụ |
-| T32 | Queue đầy/socket mất sau bắt đầu operation | RETRY_LATER trước nhận; operation đã bắt đầu không bị bỏ |
-| T33 | Giả peer/owner/leader hint | Không vượt xác thực hoặc đổi quyền ghi |
-| T34 | Pending dataset cũ hoặc hai client dùng cùng store | Từ chối dataset, khóa store; không replay chéo |
-| T35 | Restart ba process với dữ liệu còn | Không tự mở bán; bảo toàn FINAL sau đối soát |
-| T36 | Một node chưa sẵn sàng rồi thêm lỗi | Dừng đúng giới hạn, không báo chịu được hai lỗi |
+| Dashboard — 10 ca | T07, T08, T10, T11, T16, T17, T18, T20, T22, T29 | Chuẩn bị ca, chạy từng bước; xác nhận riêng khi bootstrap/promotion |
+| Thao tác tay — 5 ca | T01, T02, T03, T04, T09 | Chế độ Bán vé thủ công, các quầy WinForms; người chạy ghi record theo [hướng dẫn](testing/MANUAL_DEMO_TESTS.md) |
 
-Mỗi record gồm commit SHA, DatasetId, epoch, IP/node, cấu hình timeout, mốc gây lỗi, request/event/hash, log ba máy và SQL oracle. Chỉ PASS khi bằng chứng đúng. Kiểm tra LocalApplied, Stable và FINAL riêng, không chỉ nhìn màu ghế.
+Mỗi record gồm commit SHA, DatasetId, epoch, IP/node, cấu hình timeout, mốc gây lỗi nếu có, request/event/hash, log ba máy và SQL oracle. Tách rõ LocalApplied, Stable và FINAL. Ca tay không tự có kết luận PASS; ca Dashboard chỉ PASS khi đủ bước và đối chiếu SQL cuối ca.
 
-Đo latency từ một đồng hồ đơn điệu tại client; báo số mẫu, median/p95/max và điều kiện tải. Đo failover tách phát hiện, chờ người vận hành/fence, đối soát, activation và reconnect. Không lấy timestamp hai máy chưa đồng bộ trừ trực tiếp. Không biến số test dự kiến thành số test đã chạy.
+### 20.1 Hồi quy kỹ thuật hỗ trợ
 
-### 20.1 Kiểm thử hồi quy bổ sung khi rà kiến trúc
+Unit, contract fixture, SQL, framing/TLS, SDK/pending, authority, expiry/migration và các hồi quy triển khai tiếp tục bảo vệ code. Chúng không bổ sung mã ca vào bộ demo 15 ca. Kết quả local/loopback phải ghi riêng với kết quả ba laptop thật; số assertion hoặc số lần chạy lại không phải số ca demo độc lập.
 
-- L01 peer S1 bị blackhole 5 giây, S2/S3 vẫn nhận heartbeat độc lập; mỗi peer tối đa một heartbeat đang chờ. Mất primary thật vẫn tạo ứng viên Bully và không tự mở quyền ghi.
-- L02 identity/payload lệch ghế, alias mâu thuẫn hoặc JSON trùng trường phải bị từ chối. Pending v1 bị sửa bytes không được tự gửi lại và file được giữ nguyên.
-- L03 cùng owner/RequestId nhưng khác command không nhận kết quả cũ. Kiểm tra cả Host/coordinator/SDK, metadata hash thiếu/sai và conflict sau restart.
-- L04 backup trở lại sau hơn ba lượt retry nền vẫn đối soát cùng event. Sai receipt, lỗi tạm, xung đột, freeze trong lúc đang đợi phản hồi và shutdown đều phải đúng gate.
-- L05 bộ kiểm tra lịch sử độc lập tìm thứ tự xử lý hợp lệ tôn trọng thứ tự gọi/trả từ một driver. Mười ghế, ba quầy, HOLD/CONFIRM/CANCEL, đọc và retry; phải từ chối lịch sử bị cố ý sửa thành đọc cũ. Phạm vi là lịch sử hữu hạn trong test, chưa là chứng minh mọi lịch thực thi hay record LAN thật.
-- L06 status giữ tương thích trường cũ, trả số liệu chẩn đoán mới và không dùng các bộ đếm thay điều kiện FINAL.
+### 20.2 Phạm vi demo và cách kết luận
 
-L01-L06 bổ sung cho T01-T36. Kết quả local và thử LAN thật được ghi riêng trong docs/testing/LOCAL_INTEGRATION_EVIDENCE.md và TEST_MATRIX.md.
+T01 kiểm tra khởi tạo/quyền phục vụ. T02/T03/T04/T09 minh họa nghiệp vụ và tương tranh. T07/T08 kiểm identity/dedup. T10/T11/T29 kiểm nhân bản, Stable và điều kiện FINAL. T16/T17 kiểm phục hồi kết quả khi mất phản hồi. T18/T20/T22 kiểm candidate, Rejoin và fencing.
 
-### 20.2 Ca bổ sung cho V13 và tiêu chí nghiệm thu
+Giữ nguyên các yêu cầu nghiệp vụ V13: HOLD 60 giây, EXPIRE qua coordinator/replication, tra vé đúng owner, SQL bền vững, TLS và quyền phục vụ sau đối soát. Việc chọn bộ trình diễn không thay các quy tắc đó. Các bảng mở rộng trong lịch sử Git hoặc các báo cáo cũ chỉ phục vụ truy vết, không phải danh sách ca demo hiện hành.
 
-| ID | Tình huống | Điều kiện đạt |
-| --- | --- | --- |
-| T37 | HOLD mới và retry/reconnect | Một reservation; giữ nguyên ExpiresAtUtc và ExpiryRequestId |
-| T38 | CONFIRM trước/bằng/sau hạn | Quyết định đúng DecisionUtc; bằng hạn không phát vé |
-| T39 | Worker chậm, CONFIRM đã quá hạn | Từ chối mua dù projection cũ còn HELD; giải phóng chỉ qua EXPIRE Stable |
-| T40 | CONFIRM, CANCEL, EXPIRE tranh nhau | Một chuyển trạng thái hợp lệ; không bán trùng hoặc thu hồi SOLD |
-| T41 | Lượt cũ hết hạn sau HOLD mới | Lượt mới và hạn mới không bị sửa |
-| T42 | HOLD UNKNOWN rồi EXPIRE, sau đó GET_RESULT | Kết quả HOLD gốc giữ nguyên; UI không báo lượt giữ còn hiệu lực |
-| T43 | Mất ACK của EXPIRE | Không lộ AVAILABLE chưa Stable; retry cùng expiry identity |
-| T44 | Restart/đổi Primary trước và sau hạn | Không gia hạn; quét lại từ SQL sau activation; không dùng giờ backup quyết định |
-| T45 | Mua FINAL rồi restart/chuyển máy quầy | Tra được cùng TicketId từ server, không cần biết RequestId trước |
-| T46 | Quầy khác tra vé hoặc đọc khi chưa Stable | Từ chối đúng owner/gate; không lộ vé hoặc prefix chưa công bố |
-| T47 | Freeze trước Apply hoặc sau PublishStable | Completion cũ không phá Maintenance/context |
-| T48 | Rejoin/activation lại cùng Epoch | Token cũ không đóng quyền lượt mới |
-| T49 | Lỗi storage thật khi freeze đang chờ lease | Gate vẫn đóng an toàn; không bị bỏ qua vì sửa race |
-| T50 | Hash hoa/thường và hash sai | Ràng buộc cùng canonical intent; đầu vào sai bị từ chối trước tác động |
-| T51 | Nâng schema, replay log v1/v2, digest/manifest | Giữ bytes/hash/result cũ; từ chối trộn phiên bản không hỗ trợ |
-| T52 | Client giả EXPIRE hoặc system identity | Không đi vào đường mutation nội bộ |
-| T53 | Pin/SAN/thời hạn/mTLS sai | Từ chối trước nghiệp vụ, không bỏ xác thực để nối được |
-| T54 | TLS xong rồi đứng im hoặc frame bị kéo dài | Hết deadline đúng giai đoạn; trả slot; không hủy operation đã admitted |
-| T55 | Gói node và export evidence | Không có operator private key hoặc mật khẩu thật dạng rõ trong evidence chia sẻ |
-| T56 | SQL resource/binary khác nhưng source C# giống | Manifest nhận ra khác build; không cho chạy chung bằng chứng |
-| T57 | Dừng Host S3 khi S3 điều phối test | Bộ điều phối độc lập vẫn thu được log và trạng thái |
-| T58 | Probe SQL sai schema/node/durability | Kiểm đúng lý do từ chối; timeout không được tính như đạt ca khác |
-
-Giữ mã T01-T36 và L01-L06 để truy hồi record. Bộ 15 ca chính trước đó gồm 5 ca tay T01/T02/T03/T04/T09 và 10 ca hỗ trợ T07/T08/T10/T11/T16/T17/T18/T20/T22/T29; bộ rút gọn này chưa bao phủ toàn bộ bổ sung V13. T09 bán hết ghế chạy cuối và không được tự reset giữa ca.
+Chạy T09 cuối phần nghiệp vụ trên ca thủ công mới; các ca tự động có dữ liệu riêng. Giữ dữ liệu và record cũ khi chuyển ca. Chỉ kết luận PASS đúng phạm vi bằng chứng, không suy từ build/unit thành nghiệm thu ba laptop hoặc chứng minh mọi lịch thực thi.
 
 ### 20.3 Baseline được chạy trước khi cập nhật tài liệu
 
@@ -650,16 +588,16 @@ Build Release không warning/error; 12/12 harness smoke/unit đạt, gồm Domai
 
 Kết quả sau sửa được ghi trong docs/testing/V13_VERIFICATION.md và summary.json đi kèm. Phải đọc riêng từng nhóm: unit có fake I/O, SQL fixture thật, Agent loopback, MainForm thật và LAN vật lý. Không cộng các lượt chạy lại thành số ca nghiệp vụ độc lập. Bản baseline ở mục 20.3 giữ nguyên để thấy lỗi nào từng tái hiện; số PASS hiện hành chỉ lấy từ hồ sơ sau sửa.
 
-T37-T52/T58 là danh sách nghiệm thu phần expiry/migration/ticket/generation/probe; cần nối từng bằng chứng thay vì tự đánh dấu mọi T01-T58 đạt từ một build. T54-T56 liên quan hardening bổ sung ở mục 15.3 chưa được nhận là hoàn tất. Nghiệm thu Wi-Fi/LAN ba laptop và kịch bản thao tác vật lý vẫn cần chạy riêng sau nâng cấp cấu hình/schema phù hợp.
+Các kết quả trên giữ nguyên phạm vi và thời điểm của hồ sơ đã chạy. Bộ demo hiện hành được chốt riêng tại mục 20 và TEST_MATRIX với 15 ca; các hồi quy expiry/migration/ticket/generation/probe và hardening là kiểm tra kỹ thuật hỗ trợ. Nghiệm thu Wi-Fi/LAN ba laptop và năm ca thao tác tay vẫn cần record thực tế của lượt đang đánh giá.
 
 ## 21 Phân công và các mốc tích hợp
 
 | Thành viên | Trách nhiệm | Điều kiện bàn giao |
 | --- | --- | --- |
 | Huy | Schema, transaction Apply, receiver, oracle và rebuild projection | Nguyên tử, FK/UNIQUE, SQL failure handling và receipt sau commit |
-| Gia Quân | Domain/Contracts, coordinator, dedup, snapshot và replication sender | T02-T12, T27-T29; công bố FINAL đúng sự kiện và mốc Stable |
-| Đức An | Bully, authority gate, manifest/recovery và peer identity | T18-T26, T30, T33; cách ly writer cũ và cấp quyền sau đối soát |
-| Văn Khoa | WinForms, SDK/pending/reconnect, framing TCP và kết nối client | T17, T31-T35; hiển thị trạng thái có thẩm quyền và giữ đúng RequestId |
+| Gia Quân | Domain/Contracts, coordinator, dedup, snapshot và replication sender | T02, T03, T04, T07, T08, T09, T10, T11, T29; công bố FINAL đúng sự kiện và mốc Stable |
+| Đức An | Bully, authority gate, manifest/recovery và peer identity | T18, T20, T22; cách ly writer cũ và cấp quyền sau đối soát |
+| Văn Khoa | WinForms, SDK/pending/reconnect, framing TCP và kết nối client | T16, T17 và giao diện năm ca tay; hiển thị trạng thái có thẩm quyền và giữ đúng RequestId |
 
 G0 chốt DTO/canonical bytes/schema và các quy tắc V13. G1 kiểm tra domain/SQL/coordinator một server bằng unit hoặc local integration; chưa gọi đó là PASS chịu lỗi. G2 có ít nhất primary+backup thật để nghiệm thu FINAL/dedup; chạy lại test đầu cuối. G3 đủ ba server để nghiệm thu crash/candidate stale/rejoin. G4 ghép Bully với fencing/manifest, lỗi TCP/SQL và client restart. G5 hoàn thiện số liệu, đối chiếu nội dung học và video demo.
 

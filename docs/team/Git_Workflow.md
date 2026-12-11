@@ -69,14 +69,14 @@ git push -u origin feature/huy-database
 
 Mở PR trên GitHub với **base `develop`**, compare là nhánh feature. Thay tên nhánh, đường dẫn và commit message cho đúng công việc thực; không commit tuyên bố implementation nếu chỉ mới có scaffold. Không force-push nhánh người khác hoặc nhánh chia sẻ.
 
-PR phải ghi: vấn đề/hành vi mới; file/module và hợp đồng đổi; dependency/cổng G; lệnh kiểm tra và kết quả thực; mã T liên quan kèm record; giới hạn/chưa triển khai; reviewer. Build/smoke không thay T01–T36. Reviewer chéo: Huy ↔ Gia Quân cho Apply/domain; Đức An ↔ Gia Quân cho authority/sender; Văn Khoa nhờ Gia Quân và Đức An kiểm tra identity, framing và xác thực.
+PR phải ghi: vấn đề/hành vi mới; file/module và hợp đồng đổi; dependency/cổng G; lệnh kiểm tra và kết quả thực; mã T liên quan kèm record; giới hạn/chưa triển khai; reviewer. Build/smoke không thay record của bộ 15 ca demo chính thức (10 Dashboard + 5 tay). Reviewer chéo: Huy ↔ Gia Quân cho Apply/domain; Đức An ↔ Gia Quân cho authority/sender; Văn Khoa nhờ Gia Quân và Đức An kiểm tra identity, framing và xác thực.
 
 ## 5. Tích hợp và phát hành
 
 1. Chủ module xử lý nhận xét, cập nhật fixture chung và bằng chứng test chịu ảnh hưởng.
 2. Người tích hợp kiểm tra CI Windows, build/smoke, startup check liên quan và test nghiệp vụ của cổng; chỉ merge PR sau review.
 3. Huy phối hợp chạy lại tích hợp sau merge, ghi commit SHA kết quả; nếu lỗi gate/identity/FINAL thì chặn cổng tiếp theo.
-4. Khi G5 đạt, mở PR `develop` → `main` kèm ma trận T01–T36, record, cấu hình demo và giới hạn. Nhóm review bản phát hành trước merge; không tự động deploy.
+4. Khi G5 đạt, mở PR `develop` → `main` kèm ma trận 15 ca demo, record đúng hình thức Dashboard/thao tác tay, cấu hình demo và giới hạn. Nhóm review bản phát hành trước merge; không tự động deploy.
 5. Sau merge, các thành viên fetch và đồng bộ `develop`; nhánh feature đã xong có thể xóa sau khi xác nhận commit đã được tích hợp.
 
 Tài liệu chuẩn: [V13](../De6_Thiet_Ke_Trien_Khai_V13.md), [ma trận kiểm thử](../testing/TEST_MATRIX.md), [mẫu record](../testing/TEST_RECORD_TEMPLATE.md). Mọi đề xuất đổi V13 phải sửa thiết kế, Contracts và test cùng một luồng review.

@@ -104,9 +104,14 @@ Dashboard có hai tab **Local · một máy** và **LAN · ba máy**. Ở tab LA
 - **Cụm hiện tại · chỉ theo dõi:** xem trạng thái; ngắt theo dõi giữ Host chạy.
 - **Bộ demo LAN · điều khiển qua agent:** chạy ca có gây lỗi, đối soát và phục hồi. Mỗi ca tạo database thử riêng trên từng máy, giữ nguyên database trước đó.
 
-**10 ca được hỗ trợ tự động:** `T07`, `T08`, `T10`, `T11`, `T16`, `T17`, `T18`, `T20`, `T22`, `T29`. Kết quả fixture/loopback và nghiệm thu ba laptop được ghi riêng ở phần bằng chứng.
+**Bộ demo chính thức có 15 ca** theo [ma trận kiểm thử](docs/testing/TEST_MATRIX.md):
 
-Phần đo hiệu năng/P01 đang phát triển và đã tạm dừng theo yêu cầu; chưa được nghiệm thu, commit hoặc đưa vào các kết quả kiểm chứng bên dưới.
+- **10 ca Dashboard:** `T07`, `T08`, `T10`, `T11`, `T16`, `T17`, `T18`, `T20`, `T22`, `T29`.
+- **5 ca thao tác tay:** `T01`, `T02`, `T03`, `T04`, `T09`; xem [hướng dẫn thực hiện](docs/testing/MANUAL_DEMO_TESTS.md). Người chạy ghi record, chế độ thủ công không tự báo PASS.
+
+Các test unit/SQL/TLS/expiry vẫn là hồi quy kỹ thuật hỗ trợ. Kết quả fixture/loopback và nghiệm thu ba laptop được ghi riêng ở phần bằng chứng; các báo cáo cũ giữ nguyên mã và kết quả lịch sử.
+
+Tab Hiệu năng là công cụ đo bổ trợ, không thêm mã test vào bộ 15 ca demo. Phạm vi và bằng chứng đo được ghi riêng trong [hướng dẫn benchmark](docs/testing/BENCHMARK_DASHBOARD.md).
 
 <details>
 <summary><strong>Xem ảnh giao diện đã kiểm thử</strong></summary>

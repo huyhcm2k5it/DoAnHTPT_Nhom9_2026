@@ -1,16 +1,33 @@
-# Verification boundaries
+# Kiểm thử và bộ demo chính thức
 
-Run `./scripts/test.ps1` from any directory. It builds the Windows solution and executes `De6.Template.SmokeTests`, a dependency-free console assertion harness. Any failed assertion exits nonzero. It also executes the Persistence canonical-contract harness. These console harnesses are not discovered by dotnet test. SQL component tests run separately via scripts/test-huy-sql.ps1; no cluster/network fault acceptance is implied.
+Nhóm dùng **15 ca demo** tại [TEST_MATRIX](../docs/testing/TEST_MATRIX.md):
 
-Current checks cover startup configuration validation, the immutable closed bootstrap, and server/client rejection of invalid configuration files with clean exit code 2. Startup `-Check` validates files only. Future test ownership follows module ownership in [the repository README](../README.md):
+- **10 ca Dashboard:** T07, T08, T10, T11, T16, T17, T18, T20, T22, T29.
+- **5 ca thao tác tay:** T01, T02, T03, T04, T09; xem [hướng dẫn](../docs/testing/MANUAL_DEMO_TESTS.md).
 
-- `unit/`: canonical bytes/hash fixtures, domain decisions, gate transitions, framing, receipt matching and pending identity.
-- `integration/`: independent SQL databases, durable atomic Apply, stable reads, TLS identity, real SDK/UI boundaries.
-- `fault-injection/`: V13 [T01-T36](../docs/De6_Thiet_Ke_Trien_Khai_V13.md), deterministic crash/partition/duplicate/ACK and response loss scenarios.
-- `evidence/`: use [the evidence template](evidence/TEMPLATE.md) for each case; redact secrets. Bulky/raw runtime outputs should be archived outside source and linked with checksums.
+Mã ca giữ nguyên để đối chiếu code và bằng chứng. Danh sách mở rộng trong lịch sử Git hoặc báo cáo cũ không phải danh sách demo hiện hành. Unit, SQL, TLS, expiry và các hồi quy kỹ thuật vẫn được giữ; chúng không làm tăng số ca demo.
 
-These directories describe future work. No planned V13 business/fault case has passed merely because the smoke harness is green.
+## Hồi quy kỹ thuật
 
-Hướng dẫn thao tác và bàn giao theo người: [Phân công chi tiết](../docs/team/Phan_Cong_Nhom9.md). Mục 9–12 nêu thứ tự ghép, test project cần tạo, record và checklist PR. Bộ test nghiệp vụ tương lai phải được nối vào script/CI bằng lệnh thực; không suy PASS từ bootstrap.
+Chạy `./scripts/test.ps1 -Configuration Release` từ repository. Script build solution và chạy các executable harness smoke/unit; assertion lỗi trả exit code khác 0. Các harness này không được tự khám phá bằng `dotnet test`.
 
-Huy H1–H4: [runbook](../docs/implementation/HUY_WEEK1_RUNBOOK.md). The SQL harness uses real temporary databases and test-only gate/decision fixtures, then removes only databases it created.
+- `unit/`: canonical bytes/hash, Domain, gate, receipt, framing, SDK và pending identity.
+- `integration/`: SQL thật, transaction Apply, stable reads, TLS, SDK, Agent/Host và UI.
+- `fixtures/`: fixture dùng chung, expected bytes/hash và cấu hình kiểm thử.
+- `evidence/`: dùng [mẫu evidence](evidence/TEMPLATE.md), loại secrets trước khi chia sẻ; lưu runtime artifact lớn ngoài source.
+
+SQL chạy riêng bằng `scripts/test-huy-sql.ps1`; các fixture SQL có chính sách tạo/dọn DB test riêng theo harness. Startup `-Check` chỉ xác minh cấu hình. Build hoặc smoke xanh không đồng nghĩa các ca nghiệp vụ/chịu lỗi đã đạt trên LAN.
+
+## Chạy 10 ca Dashboard
+
+Local: `./scripts/test-demo-local.ps1 -Case ALL -ApprovePrimary`. Lệnh tạo profile thử LOCAL mới, không cấp quyền cho cụm LAN thật. Dashboard cũng cho chọn đúng 10 mã này ở tab Local/LAN.
+
+LAN: theo [LAN_QUICKSTART](../docs/operations/LAN_QUICKSTART.md), sau đó [hướng dẫn Dashboard](../docs/operations/DEMO_CONTROL_LAN.md). Mỗi ca dùng DB riêng; không trộn giao dịch tay với các bước tự động.
+
+Năm ca tay dùng chế độ **Bán vé thủ công** và quầy WinForms. Người chạy/reviewer ghi kết quả theo [mẫu record](../docs/testing/TEST_RECORD_TEMPLATE.md); không tự suy PASS từ màu ghế hoặc trạng thái Agent READY.
+
+## Phân công và bằng chứng
+
+Chủ trì/phối hợp từng ca nằm trong TEST_MATRIX; phần module theo [phân công nhóm](../docs/team/Phan_Cong_Nhom9.md). Huy phụ trách SQL/oracle, Gia Quân phụ trách Domain/coordinator/receipt, Đức An phụ trách authority/recovery, Văn Khoa phụ trách client/transport.
+
+Giữ nguyên kết quả các báo cáo trước đó, kể cả FAIL/BLOCKED và giới hạn local/loopback. Chỉ ghi PASS của một lượt ba laptop khi có log, SQL, topology và record đúng lượt; số assertion không phải số ca demo.

@@ -184,6 +184,6 @@ Khắc phục bằng thư mục bundle mới nguyên vẹn, giữ gói node và 
 
 Ghi bản phát hành/ZIP SHA256/commit, session/case/DatasetId, IP, thời gian và vai trò từng máy. Thu report của controller, manifest hai bên, `lan-observations.jsonl` và log Host/Agent/SQL của cả ba node trong gói/cases tương ứng. Giữ RequestId/RunId/checkpoint khi lỗi; lọc bí mật trước khi chia sẻ báo cáo.
 
-10 ca tự động hiện tại là T07, T08, T10, T11, T16, T17, T18, T20, T22, T29; không phải toàn bộ 36 ca của ma trận. Các kiểm tra unit/loopback không thay kết quả ba laptop. Một số bước `OneEvent` hiện đòi cả ba bản sao có dữ liệu ngay sau FINAL, nên Backup chậm có thể làm FAIL sớm; giữ bằng chứng và đối chiếu quorum/lag, không tự đổi kết quả thành PASS.
+Bộ demo chính thức gồm 10 ca Dashboard T07/T08/T10/T11/T16/T17/T18/T20/T22/T29 và 5 ca tay T01/T02/T03/T04/T09 tại [TEST_MATRIX](../testing/TEST_MATRIX.md). Năm ca tay theo [hướng dẫn](../testing/MANUAL_DEMO_TESTS.md), không tự báo PASS. Unit/SQL/TLS/expiry vẫn là hồi quy kỹ thuật; loopback không thay record ba laptop. Sau FINAL, ca chờ các replica hội tụ để đối chiếu; T11 có bước bắt kịp S2 tường minh, audit cuối chỉ đọc. FINAL vẫn chỉ cần Primary và ít nhất một Backup lưu bền.
 
 Tài liệu này quy định cách chạy để giảm lỗi triển khai, không tuyên bố mọi ca LAN đã nghiệm thu. Xem thêm [hardening và đổi ca](HARDENING_AND_CASE_SWITCH.md), [phục hồi V13](RECOVERY_V13.md), [ma trận kiểm thử](../testing/TEST_MATRIX.md).
