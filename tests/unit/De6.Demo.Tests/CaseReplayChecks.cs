@@ -1,0 +1,58 @@
+using System.Text.Json;
+using De6.Contracts;
+using De6.Demo;
+
+internal static class CaseReplayChecks
+{
+    internal static int Run()
+    {
+        int count = 0;
+        void Check(bool ok) { if (!ok) throw new Exception($"T07 replay check {count+1} failed."); count++; }
+        void Reject(Action read)
+        {
+            try { read(); }
+            catch (InvalidDataException) { count++; return; }
+            throw new Exception("Invalid T07 recording accepted.");
+        }
+        var run = Guid.NewGuid(); var request = Guid.NewGuid(); var dataset = Guid.NewGuid();
+        string Event(string name, object value) => JsonSerializer.Serialize(new { utc = DateTimeOffset.UtcNow, name, value });
+        string Report(string verdict, string id = "T07") => Event("report", new {
+            mode = "LAN", DatasetId = dataset, ProfileId = "profile", caseId = id,
+            steps = new[] { new { Title = "Bước", Expected = "Kiểm tra" } }, events = Array.Empty<object>(), nextStep = 0, runId = run, requestId = request, verdict, error = (string?)null });
+        string Send(Guid key) => Event("submitted-command", new { RequestId = key, owner = "C", tripId = 1, seatNo = 1,
+            commandHash = BookingCanonical.CommandHash(dataset, "C", new(BookingAction.Hold, 1, 1, null)) });
+        var start = Report("RUNNING");
+        var send = Send(request);
+        var replies = Event("concurrent-replies", new[] { new { status = "UNKNOWN" }, new { status = "UNKNOWN" } });
+        var lookup = Event("final-result", new { status = "FINAL", result = new { code = "OK_HELD", reservationId = Guid.NewGuid().ToString("N") } });
+        Check(DemoScenario.CaseIds.SequenceEqual(new[] { "T07","T08","T10","T11","T16","T17","T18","T20","T22","T29" }));
+        foreach (var id in DemoScenario.CaseIds)
+        {
+            var partial = CaseReplay.Parse([Report("RUNNING", id)]);
+            Check(partial.CaseId == id && !partial.Verified && !partial.Steps[0].Done);
+            Reject(() => CaseReplay.Parse([Report("PASS", id)]));
+        }
+        Check(CaseReplay.Parse([start]).Stage == 0);
+        Check(CaseReplay.Parse([start, send]).Sends.Length == 1);
+        var pending = CaseReplay.Parse([start, send, send, replies, lookup, Report("BLOCKED")]);
+        Check(!pending.Verified && pending.Stage == 4 && pending.Lookup?.Reservation != null);
+        Check(pending.Replies.All(r => r.Status == "UNKNOWN" && r.Reservation == null));
+        Reject(() => CaseReplay.Parse([start], Guid.NewGuid()));
+        Reject(() => CaseReplay.Parse([start, Report("READY", "T08")]));
+        Reject(() => CaseReplay.Parse([start, send, Send(Guid.NewGuid())]));
+        Reject(() => CaseReplay.Parse([start, send, send, send]));
+        Reject(() => CaseReplay.Parse([start, send, replies]));
+        Reject(() => CaseReplay.Parse([start, send, send, replies, lookup, Report("PASS")]));
+        Reject(() => CaseReplay.Parse([start, start.Replace(dataset.ToString(), Guid.NewGuid().ToString())]));
+        Reject(() => CaseReplay.Parse([]));
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, start + "\n" + send + "\n{");
+            Reject(() => CaseReplay.Read(path));
+            Check(CaseReplay.Read(path, run).Sends.Length == 1);
+        }
+        finally { File.Delete(path); }
+        return count;
+    }
+}

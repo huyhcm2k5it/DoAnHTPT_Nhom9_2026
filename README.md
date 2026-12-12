@@ -182,6 +182,33 @@ Dashboard là tiến trình độc lập với Host. Dừng Host S3 thì dashboa
 
 ## Kiểm thử và bằng chứng
 
+### Trình bày và xem lại 10 ca trên Dashboard LAN
+
+Trong **LAN · ba máy → Cụm & kiểm thử**, chọn ca rồi bấm **Chuẩn bị ca** để chạy mới. Sau khi chuẩn bị, tab **Luồng** giải thích tình huống, kết quả mong đợi và quan sát từng bước. Các thao tác cấp quyền vẫn cần người điều phối xác nhận.
+
+| Ca | Điều cần chỉ ra khi trình bày |
+| --- | --- |
+| T07 | Hai lần gửi cùng mã, cùng nội dung. Đối chiếu mã lượt giữ từ GET_RESULT và ba bản SQL. UNKNOWN vẫn cần tra cứu. |
+| T08 | Đổi ghế hoặc đổi quầy nhưng dùng lại mã. Kiểm tra hai phản hồi REQUEST_CONFLICT. |
+| T10 | Đã ghi cục bộ nhưng chưa nhân bản. So sánh K với Stable và kết quả sau khi gỡ chặn. |
+| T11 | S1 đã ghi nhưng thiếu ACK. Đối chiếu kết quả trước và sau khi gửi lại. |
+| T16 | S3 dừng trước phản hồi. Xem bằng chứng dừng, quyền ghi của S2 và lượt giữ cũ. |
+| T17 | Quầy khởi động lại. Đối chiếu yêu cầu chờ đã lưu và kết quả SDK tìm lại. |
+| T18 | S2 được đề cử khi chậm hơn S1. Theo dõi đối soát, cấp quyền và S3 tham gia lại. |
+| T20 | S1 dừng rồi trở lại. Kiểm tra S3/S2 vẫn phục vụ và dữ liệu cuối ca trên S1. |
+| T22 | S3 vẫn chạy khi mất heartbeat. S2 bị từ chối cấp quyền, không phát sinh giao dịch. |
+| T29 | Đọc trước và sau Stable. Nếu hết thời gian chờ, xem bằng chứng Host đã nhận yêu cầu đọc. |
+
+- **Đối soát SQL** hiển thị các ảnh chụp dữ liệu đã ghi trong ca. K là chỉ số đã áp dụng cục bộ. So sánh cả HeadHash, Digest và kết quả đối chiếu lịch sử trên ba máy. Lượt giữ có thể đã hết hạn sau 60 giây.
+- **Bằng chứng** cho biết mã ca, mã yêu cầu và các giá trị đầy đủ. **Các bước và log** giữ nhật ký vận hành. Mốc DONE xác nhận một bước đã xong. PASS là kết luận của bộ chạy sau khi đối soát cuối ca.
+- **Xem lại ca** mở `controller/cases/<profile>/<Txx>/<runId>/observations.jsonl` trên máy điều phối. Có thể mở khi chưa kết nối. Dùng **Trước**, **Sau** hoặc **Phát lại** để xem theo mốc. Xem lại chỉ đọc bản ghi, không gửi lệnh, tạo DB hoặc tiếp tục một tiến trình đã dừng. Thời gian hiển thị là lúc ghi nhận bằng chứng theo đồng hồ máy xem.
+
+### Giữ ca cũ khi sửa code
+
+Build trong thư mục làm việc bằng `./scripts/build.ps1 -Configuration Release`. Giữ nguyên thư mục phiên của S3, các gói riêng, `.tools/lan-releases` và database trên từng máy. Các lệnh Run-S1/S2/S3 dùng commit đã ghi trong manifest của gói. Build thường không nâng cấp phiên đã phát cho nhóm.
+
+Để dùng bản mới cho một lần chạy LAN mới, S3 chuẩn bị phiên từ cùng một commit đã chia sẻ và phát lại các gói đúng máy. Muốn trình bày kết quả cũ thì chọn **Xem lại ca**. Nút **Chuẩn bị ca** luôn tạo ca mới.
+
 | Phạm vi | Lệnh hoặc tài liệu |
 | :--- | :--- |
 | Build, smoke và unit | `./scripts/test.ps1 -Configuration Release` |
