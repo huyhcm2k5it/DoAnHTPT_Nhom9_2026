@@ -13,6 +13,9 @@ public sealed class LanDashboardControl : UserControl
     private readonly CasePanel replay = new() { Visible = false, Margin = Padding.Empty };
     private readonly Button archive = new ActionButton { Text = "Xem lại ca", AutoSize = true };
     private readonly Action<DemoScenario?> showFlow;
+    private readonly LanRecordings recordings = new() { Visible = false };
+    private readonly TableLayoutPanel layout = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Margin = Padding.Empty };
+    private int recordingRequest;
     private BenchmarkRun? benchmark;
     private bool benchmarkMode, benchmarkReady;
     private readonly ServerStatusCard[] serverCards=Enumerable.Range(1,3).Select(i=>new ServerStatusCard(i)).ToArray();
@@ -38,7 +41,6 @@ public sealed class LanDashboardControl : UserControl
     {
         repository = repo; Dock = DockStyle.Fill; Font = new("Segoe UI", 10); Padding = new(16);
         BackColor=Visuals.Surface;
-        var layout = new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=7, Margin=Padding.Empty };
         foreach(int h in new[]{66,50,50,34,150,94}) layout.RowStyles.Add(new(SizeType.Absolute,h));
         layout.RowStyles.Add(new(SizeType.Percent,100));
         var title = new Label { Text="ĐIỀU PHỐI DEMO  /  CỤM BA SERVER", Dock=DockStyle.Fill, BackColor=Visuals.Navy, ForeColor=Color.White, Font=new("Segoe UI",19,FontStyle.Bold), Padding=new(16,14,0,0), Margin=new(0,0,10,6) };
@@ -111,7 +113,17 @@ public sealed class LanDashboardControl : UserControl
             replay.Follow(enabled ? current : null);
         };
         layout.Controls.Add(title,0,0);layout.Controls.Add(addresses,0,1);layout.Controls.Add(connection,0,2);layout.Controls.Add(status,0,3);layout.Controls.Add(cardRow,0,4);layout.Controls.Add(actions,0,5);layout.Controls.Add(content,0,6);var sections = new TabControl { Dock=DockStyle.Fill };
-        var clusterPage = new TabPage("Cụm & kiểm thử");clusterPage.Controls.Add(layout);
+        var clusterPage = new TabPage("Cụm & kiểm thử");
+        clusterPage.Controls.AddRange([layout, recordings]);
+        recordings.BrowseRequested += async () => await OpenRecording();
+        recordings.ReturnRequested += () =>
+        {
+            recordingRequest++;
+            recordings.LeaveRecording();
+            recordings.Visible = false;
+            layout.Visible = true;
+            layout.BringToFront();
+        };
         var performancePage = new TabPage("Hiệu năng");performancePage.Controls.Add(benchmarkPanel);
         sections.TabPages.AddRange([clusterPage,performancePage]);Controls.Add(sections);
         benchmarkPanel.PrepareRequested += ()=>Do(()=>PrepareBenchmark());
@@ -162,21 +174,29 @@ public sealed class LanDashboardControl : UserControl
     private async Task OpenRecording()
     {
         using var picker = new OpenFileDialog { Title = "Chọn observations.jsonl của ca cũ", Filter = "Nhật ký kiểm thử|observations.jsonl" };
-        if (scenario != null) picker.InitialDirectory = scenario.Folder;
+        if (recordings.Visible && recordings.SelectedFile is string previous) picker.InitialDirectory = Path.GetDirectoryName(previous);
+        else if (scenario != null) picker.InitialDirectory = scenario.Folder;
         else if (session != null) picker.InitialDirectory = Path.Combine(session.Root, "cases");
         if (picker.ShowDialog(this) != DialogResult.OK) return;
-        string file = picker.FileName;
+        await OpenRecording(picker.FileName);
+    }
+    internal async Task OpenRecording(string file)
+    {
+        int ticket = ++recordingRequest;
         try
         {
-            var data = await Task.Run(() => CaseReplay.Read(file));
-            if (IsDisposed || Disposing) return;
-            using var window = new Form { Text = $"Xem lại {data.CaseId} · {data.Profile} · Chỉ đọc, không gửi lệnh", StartPosition = FormStartPosition.CenterParent,
-                Size = new(1100, 610), MinimumSize = new(870, 470), Padding = new(10), BackColor = Visuals.Surface };
-            var viewer = new CasePanel();
-            window.Controls.Add(viewer); viewer.ShowFrame(data, file);
-            window.ShowDialog(this);
+            var (data, items) = await Task.Run(() =>
+            {
+                var frame = CaseReplay.Read(file);
+                return (frame, CaseRecording.Find(file, frame));
+            });
+            if (IsDisposed || Disposing || ticket != recordingRequest || busy || stopping) return;
+            recordings.Bind(items, data);
+            layout.Visible = false;
+            recordings.Visible = true;
+            recordings.BringToFront();
         }
-        catch (Exception e) { if (!IsDisposed) MessageBox.Show(this, e.Message, "Chưa xác minh được bản ghi kiểm thử"); }
+        catch (Exception e) { if (!IsDisposed && ticket == recordingRequest) MessageBox.Show(this, e.Message, "Chưa xác minh được bản ghi kiểm thử"); }
     }
     public async Task ConnectFromLauncher(string controllerPath)
     {

@@ -29,6 +29,16 @@ internal sealed class ServerStatusCard : SurfacePanel
         address.Text="Chờ kết nối phiên LAN";role.Text="Chưa xác nhận trạng thái";
         details.Text=lastDetails;agent.Text="Agent: chưa kiểm tra";
     }
+    internal void ShowRecording(SqlCopy? sample, string phase)
+    {
+        badge.Text = "BẢN GHI SQL";
+        badge.BackColor = Color.AliceBlue;
+        badge.ForeColor = Color.FromArgb(32, 83, 141);
+        address.Text = sample?.Database ?? "Chưa có ảnh SQL tại mốc này";
+        role.Text = sample == null ? "Chưa xác định" : $"Leader S{sample.Leader}  ·  Epoch {sample.Epoch}  ·  K = {sample.Index}";
+        details.Text = sample == null ? "—" : $"Ghế 01 · {sample.Seat}  ·  {sample.Holds} lượt giữ  ·  {sample.Tickets} vé";
+        agent.Text = sample == null ? "Chưa có số liệu" : $"{phase}  ·  {sample.Time.ToLocalTime():HH:mm:ss}  ·  {(sample.History ? "Khớp lịch sử" : "Lệch lịch sử")}";
+    }
     public void UpdateState(DemoNode node, JsonElement? host, string agentText)
     {
         address.Text=$"{node.Host}  ·  Quầy {node.ClientPort}  ·  Peer {node.PeerPort}";

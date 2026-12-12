@@ -201,7 +201,8 @@ Trong **LAN · ba máy → Cụm & kiểm thử**, chọn ca rồi bấm **Chu�
 
 - **Đối soát SQL** hiển thị các ảnh chụp dữ liệu đã ghi trong ca. K là chỉ số đã áp dụng cục bộ. So sánh cả HeadHash, Digest và kết quả đối chiếu lịch sử trên ba máy. Lượt giữ có thể đã hết hạn sau 60 giây.
 - **Bằng chứng** cho biết mã ca, mã yêu cầu và các giá trị đầy đủ. **Các bước và log** giữ nhật ký vận hành. Mốc DONE xác nhận một bước đã xong. PASS là kết luận của bộ chạy sau khi đối soát cuối ca.
-- **Xem lại ca** mở `controller/cases/<profile>/<Txx>/<runId>/observations.jsonl` trên máy điều phối. Có thể mở khi chưa kết nối. Dùng **Trước**, **Sau** hoặc **Phát lại** để xem theo mốc. Xem lại chỉ đọc bản ghi, không gửi lệnh, tạo DB hoặc tiếp tục một tiến trình đã dừng. Thời gian hiển thị là lúc ghi nhận bằng chứng theo đồng hồ máy xem.
+- Vào **LAN · ba máy → Cụm & kiểm thử → Xem lại ca**, chọn một tệp `controller/cases/<profile>/<Txx>/<runId>/observations.jsonl`. Có thể xem khi chưa kết nối. Dùng danh sách thả xuống để đổi ca ngay trong màn hình LAN. Dashboard giữ bản bạn chọn và tìm bản ghi có thời gian sửa gần nhất của từng ca khác trong cùng thư mục `cases`. Các ca có thể thuộc các lượt chạy khác nhau. Nếu chỉ có một tệp rời thì danh sách chỉ hiện ca đó.
+- **Trước**, **Sau** và **Phát lại** di chuyển giữa các mốc đã ghi. Ba thẻ **BẢN GHI SQL** hiển thị ảnh ban đầu hoặc ảnh SQL đã có ở mốc tương ứng, theo giờ máy xem. Màn hình này chỉ đọc tệp. Chọn **Về điều phối LAN** để xem trạng thái trực tiếp. Chuyển chế độ xem không dừng ca đang chạy.
 
 ### Giữ ca cũ khi sửa code
 
