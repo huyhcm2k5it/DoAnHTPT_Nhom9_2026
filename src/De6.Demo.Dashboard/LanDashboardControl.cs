@@ -24,7 +24,7 @@ public sealed class LanDashboardControl : UserControl
     private readonly TextBox[] ips = Enumerable.Range(1, 3).Select(_ => new TextBox { Width = 132 }).ToArray();
     private readonly TextBox path = new() { Width = 450, ReadOnly = true };
     private readonly Button export = new ActionButton() { Text = "Tạo bộ demo LAN", AutoSize = true }, load = new ActionButton() { Text = "Chọn bộ kết nối", AutoSize = true }, connect = new ActionButton() { Text = "Kết nối", AutoSize = true }, prepare = new ActionButton() { Text = "Chuẩn bị ca mới", AutoSize = true }, next = new ActionButton() { Text = "Chạy bước kế tiếp", AutoSize = true }, stop = new ActionButton() { Text = "Ngắt theo dõi", AutoSize = true }, accounts = new ActionButton() { Text = "Tài khoản quầy", AutoSize = true }, client = new ActionButton() { Text = "Mở quầy bán vé", AutoSize = true }, report = new ActionButton() { Text = "Báo cáo", AutoSize = true }, resume = new ActionButton() { Text = "Tiếp tục phục hồi", AutoSize = true };
-    private readonly Button manual = new ActionButton { Text="Bán vé thủ công",AutoSize=true };
+    private readonly Button manual = new ActionButton { Text="Bán vé thủ công · T01–T05",AutoSize=true };
     private readonly Label status = new() { AutoSize = true, Text = "LAN · Chọn theo dõi cụm hiện tại hoặc nạp profile controller của bộ demo.", Padding = new(8) };
     private readonly DataGridView nodes = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, BackgroundColor = Color.White };
     private readonly DataGridView steps = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, BackgroundColor = Color.White };
@@ -59,7 +59,9 @@ public sealed class LanDashboardControl : UserControl
         steps.Columns[0].FillWeight = 10; steps.Columns[1].FillWeight = 90; steps.Columns[2].FillWeight = 100; steps.Columns[3].FillWeight = 25;
         steps.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
         steps.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
-        cases.Items.AddRange(DemoScenario.CaseIds.Select(c => (object)(c + " · " + DemoScenario.Names[c])).ToArray()); cases.SelectedIndex = 0;
+        cases.Items.AddRange(DemoCase.Automated.ToArray());
+        cases.DropDownWidth = 365;
+        cases.SelectedIndex = 0;
         var actions = new FlowLayoutPanel { Dock=DockStyle.Fill,Margin=Padding.Empty,AutoScroll=true,WrapContents=true,Padding=new(0,3,0,0) };
         cases.Width=250; cases.Margin=new(0,7,8,3);
         actions.Controls.AddRange([cases,prepare,next,stop,archive,manual,accounts,client,report,resume]);
@@ -283,6 +285,8 @@ public sealed class LanDashboardControl : UserControl
     private async Task PrepareCase(bool forManual)
     {
         if (session is null) throw new InvalidOperationException("Kết nối bộ demo LAN trước.");
+        var selected = cases.SelectedItem as DemoCase;
+        if (!forManual && selected is null) return;
         if (scenario is not null && scenario.Verdict != "PASS" && MessageBox.Show(this, "Dừng ca dang dở, giữ bằng chứng và tạo dữ liệu demo mới trên ba máy?", "Ca LAN mới", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
         if(manualCase && environment?.IsRunning==true && MessageBox.Show(this,"Dừng phiên bán vé hiện tại và chuẩn bị dữ liệu demo mới? Dữ liệu cũ được giữ lại.","Đổi phiên demo",MessageBoxButtons.YesNo)!=DialogResult.Yes) return;
         await StopCase(); scenario = null;manualCase=forManual;manualReady=false;benchmarkMode=benchmarkReady=false;benchmark=null;benchmarkPanel.Reset();
@@ -297,7 +301,7 @@ public sealed class LanDashboardControl : UserControl
             steps.Rows.Add("2","Thao tác ở các quầy","Giữ ghế / xác nhận mua / hủy giữ; giao dịch đi qua TCP/TLS thật","CHƯA MỞ");
             Log("Đã chuẩn bị phiên bán vé thủ công. Bấm Mở bán vé để xác nhận; không chạy ca gây lỗi.");await Poll();Buttons();return;
         }
-        scenario = new(environment, cases.Text[..3]);
+        scenario = new(environment, selected!.TechnicalId);
         var current = scenario;
         scenario.Changed += message => { if (!IsDisposed) BeginInvoke(() => { if (scenario == current) { Log(message); Render(); } }); };
         Log("READY · Host đã bật ở RECOVERING. Bước bootstrap cần xác nhận người vận hành."); await Poll(); Render();
@@ -443,11 +447,11 @@ public sealed class LanDashboardControl : UserControl
     {
         showFlow(scenario);
         if(benchmarkMode && view is not null) status.Text="HIỆU NĂNG · "+(benchmark?.Phase??(benchmarkReady?"SẴN SÀNG":busy?"ĐANG CHUẨN BỊ":"CHƯA SẴN SÀNG"))+" · "+view.ProfileId;
-        else if(manualCase && view is not null) status.Text=$"BÁN VÉ THỦ CÔNG · {(manualReady?"Đã mở bán":"Chưa cấp quyền phục vụ")} · {view.ProfileId}";
+        else if(manualCase && view is not null) status.Text=$"BÁN VÉ THỦ CÔNG · T01–T05 · {(manualReady?"Đã mở bán":"Chưa cấp quyền phục vụ")} · {view.ProfileId}";
         else if (scenario is null) status.Text = view is null ? "LAN · Chưa kết nối." : $"{(view.Mode=="LAN_MONITOR"?"CHỈ THEO DÕI":"ĐÃ KẾT NỐI AGENT")} · Phiên {view.ProfileId}";
         else
         {
-            status.Text = $"LAN · {scenario.CaseId} · {scenario.Verdict} · " + (scenario.Error ?? "Profile " + view?.ProfileId);
+            status.Text = $"LAN · {scenario.DisplayId} · {scenario.Verdict} · " + (scenario.Error ?? "Profile " + view?.ProfileId);
             steps.Rows.Clear(); for (int i = 0; i < scenario.Steps.Count; i++) { var s = scenario.Steps[i]; steps.Rows.Add(i + 1, s.Title, s.Expected, i < scenario.NextStep ? "DONE" : i == scenario.NextStep ? scenario.Verdict : "WAIT"); }
         }
         Buttons();

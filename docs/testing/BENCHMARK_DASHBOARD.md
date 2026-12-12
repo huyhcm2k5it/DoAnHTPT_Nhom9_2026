@@ -30,7 +30,7 @@ Mỗi ca có database riêng trên từng laptop. Không xóa database đang dù
 
 Mười ca fault scenario kiểm chứng tính đúng; benchmark đo độ trễ qua SDK trên cụm khỏe. Không chạy hai nhóm cùng một ca dữ liệu. Khởi tạo SQL, bootstrap, Rejoin và xuất báo cáo có thời gian riêng, không tính vào latency mỗi yêu cầu.
 
-T11 cố tình chặn ACK của S1 và APPEND tới S2. FINAL chỉ yêu cầu Primary cùng một Backup đã lưu bền; vì vậy S2 có thể còn chậm dù kết quả FINAL hợp lệ. Kịch bản ghi SQL trước/sau, kiểm tra S1/S3 giữ đúng kết quả gốc, rồi chạy bước “Bắt kịp Backup S2 bị chặn riêng” nếu cần. Đây là bước phục hồi hiển thị công khai của ca gây lỗi. Bước đối chiếu cuối chung của mười ca chỉ đọc, không tự Rejoin để làm kết quả trở thành PASS.
+T09 cố tình chặn ACK của S1 và APPEND tới S2. FINAL chỉ yêu cầu Primary cùng một Backup đã lưu bền; vì vậy S2 có thể còn chậm dù kết quả FINAL hợp lệ. Kịch bản ghi SQL trước/sau, kiểm tra S1/S3 giữ đúng kết quả gốc, rồi chạy bước “Bắt kịp Backup S2 bị chặn riêng” nếu cần. Đây là bước phục hồi hiển thị công khai của ca gây lỗi. Bước đối chiếu cuối chung của mười ca chỉ đọc, không tự Rejoin để làm kết quả trở thành PASS.
 
 Trường hợp CANCELLED/BLOCKED không được dùng làm báo cáo benchmark hoàn chỉnh. Mẫu đã có vẫn được lưu để điều tra; muốn đo lại phải chuẩn bị ca mới. Nếu bộ đo không dừng được worker, dashboard báo chưa xác minh dừng, không báo thành công giả.
 

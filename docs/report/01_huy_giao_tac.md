@@ -1,5 +1,7 @@
 # Giao tác ACID và điều khiển tương tranh của Huy
 
+> Các mã T trong phần kỹ thuật dưới đây theo thiết kế gốc. Khi thuyết trình, dùng [bảng đối chiếu T01–T15](../testing/TEST_MATRIX.md).
+
 **Đồ án Các hệ thống phân tán PTIT · Nhóm 9 · Đề 6 · Huy, H1–H6**
 
 Mỗi thao tác bán vé phải giữ nhất quán ghế, chỗ giữ, vé và kết quả tra cứu, kể cả khi yêu cầu bị gửi lại hoặc node gặp sự cố. Phần Huy áp dụng ND11 về giao tác và tương tranh, sau đó nối bằng chứng lưu cục bộ với primary-backup theo ND14 và phục hồi theo ND12. Phần đối chiếu nội dung theo đề và V13. Mã CLO chính thức cần xác nhận theo đề cương lớp. [Phân công nhóm](../team/Phan_Cong_Nhom9.md) · [Thiết kế V13](../De6_Thiet_Ke_Trien_Khai_V13.md)

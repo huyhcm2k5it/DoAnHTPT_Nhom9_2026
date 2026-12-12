@@ -1,12 +1,13 @@
 # Mẫu record cho bộ 15 ca demo
 
-Sao chép mẫu này cho từng ca trong [bộ 15 ca chính thức](TEST_MATRIX.md): 10 ca Dashboard và 5 ca tay T01/T02/T03/T04/T09. Ghi rõ hình thức; ca tay do người chạy/reviewer kết luận. Điều kiện đạt theo TEST_MATRIX và [thiết kế V13 mục 20](../De6_Thiet_Ke_Trien_Khai_V13.md); build/unit/loopback không thay kết quả ba laptop.
+Sao chép mẫu này cho từng ca trong [bộ 15 ca chính thức](TEST_MATRIX.md): 10 ca Dashboard và 5 ca tay T01/T02/T03/T04/T05. Ghi rõ hình thức; ca tay do người chạy/reviewer kết luận. Điều kiện đạt theo TEST_MATRIX và [thiết kế V13 mục 20](../De6_Thiet_Ke_Trien_Khai_V13.md); build/unit/loopback không thay kết quả ba laptop.
 
 ## 1. Định danh lần chạy
 
 | Trường | Giá trị cần điền |
 | --- | --- |
-| Record ID / test ID | … / mã thuộc bộ 15 ca |
+| Record ID / mã demo | … / T01–T15 |
+| Mã kỹ thuật | … theo cột tương ứng trong TEST_MATRIX, ví dụ T16 cho demo T10 |
 | Hình thức / topology | Dashboard hoặc thao tác tay / LOCAL, loopback hoặc ba laptop LAN |
 | Người chạy / reviewer | … / … |
 | Commit SHA / nhánh | … / … |

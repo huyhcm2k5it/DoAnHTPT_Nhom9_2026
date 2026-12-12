@@ -143,7 +143,7 @@ internal sealed class CasePanel : UserControl
         bool reviewable = active == null || f.Verdict is "PASS" or "FAIL" or "BLOCKED";
         previous.Enabled = reviewable && stage > 1; next.Enabled = reviewable && !latest;
         play.Enabled = reviewable && f.Stage > 1; play.Text = playback.Enabled ? "Tạm dừng" : latest ? "Phát lại" : "Tiếp tục";
-        tabs.TabPages[0].Text = "Luồng " + f.CaseId;
+        tabs.TabPages[0].Text = "Luồng " + f.DisplayId;
         if (f.CaseId != "T07") { DrawScenario(f, latest); return; }
         bool done = latest && f.Verified;
         string caption = done ? "Hai lần gửi, chỉ một lượt giữ" : "Gửi lại cùng mã yêu cầu";
@@ -190,7 +190,7 @@ internal sealed class CasePanel : UserControl
         if (latest && f.Error != null) Line(f.Error, Color.LightSalmon);
         timeline.Select(0, 0); timeline.ScrollToCaret();
         ShowSql(f, copies);
-        var text = new StringBuilder().AppendLine("T07 · Nhật ký đã ghi · chỉ đọc").AppendLine(source)
+        var text = new StringBuilder().AppendLine($"{f.DisplayId} · Nhật ký đã ghi · chỉ đọc").AppendLine($"Mã kỹ thuật  {f.CaseId}").AppendLine(source)
             .AppendLine($"Mode         {f.Mode}      Profile  {f.Profile}").AppendLine($"RunId        {f.Run}")
             .AppendLine($"DatasetId    {f.Dataset}").AppendLine($"RequestId    {f.Request}");
         if (stage >= 2)
@@ -228,7 +228,7 @@ internal sealed class CasePanel : UserControl
         headline.ForeColor = latest && f.Verified ? Visuals.Teal : state is "FAIL" or "BLOCKED" ? Color.Firebrick : Visuals.Navy;
         diagram.UpdateView(f, stage);
         checks.Rows.Clear(); timeline.Clear();
-        var text = new StringBuilder().AppendLine($"{f.CaseId} · {f.Mode} · {f.Profile} · Chỉ đọc").AppendLine(source)
+        var text = new StringBuilder().AppendLine($"{f.DisplayId} · {f.Mode} · {f.Profile} · Chỉ đọc").AppendLine($"Mã kỹ thuật  {f.CaseId}").AppendLine(source)
             .AppendLine($"RunId      {f.Run}").AppendLine($"DatasetId  {f.Dataset}").AppendLine($"RequestId  {f.Request}");
         timeline.SelectionColor = Color.LightSkyBlue;
         timeline.AppendText($"{(active == null || !latest ? "XEM LẠI" : "NHẬT KÝ")} · {stage}/{f.Steps.Length} · Giờ máy xem\n");

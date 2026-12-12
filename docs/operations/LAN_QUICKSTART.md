@@ -75,7 +75,7 @@ Phiên LAN mới tạo tài khoản A/B/C/D; cụm vẫn chỉ S1/S2/S3. Khi ca 
 
 ## Bộ demo chính thức: 10 Dashboard + 5 thao tác tay
 
-- **Dashboard:** T07, T08, T10, T11, T16, T17, T18, T20, T22, T29. Chọn mã, Chuẩn bị ca rồi chạy từng bước; xác nhận riêng khi bootstrap/promotion.
-- **Thao tác tay:** T01, T02, T03, T04, T09. Chọn Bán vé thủ công, mở bán rồi thao tác quầy theo [hướng dẫn năm ca](../testing/MANUAL_DEMO_TESTS.md); người chạy/reviewer ghi record.
+- **Dashboard:** T06, T07, T08, T09, T10, T11, T12, T13, T14, T15. Chọn mã, Chuẩn bị ca rồi chạy từng bước; xác nhận riêng khi bootstrap/promotion.
+- **Thao tác tay:** T01, T02, T03, T04, T05. Chọn Bán vé thủ công, mở bán rồi thao tác quầy theo [hướng dẫn năm ca](../testing/MANUAL_DEMO_TESTS.md); người chạy/reviewer ghi record.
 
 Danh sách, điều kiện đạt và phân công dùng chung tại [TEST_MATRIX](../testing/TEST_MATRIX.md). Không trộn giao dịch tay vào ca tự động. Unit/SQL/TLS/expiry và tab Hiệu năng là công cụ kiểm chứng bổ trợ, không thêm ca vào bộ 15 ca demo.
