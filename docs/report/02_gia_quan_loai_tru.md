@@ -1,5 +1,7 @@
 # Báo Cáo Chuyên Đề: Giải Thuật Loại Trừ Tương Hỗ Tập Trung & Nhân Bản Primary-Backup
 
+> Các mã T trong phần kỹ thuật dưới đây theo thiết kế gốc. Khi thuyết trình, dùng [bảng đối chiếu T01–T15](../testing/TEST_MATRIX.md).
+
 - **Người thực hiện**: Nguyễn Gia Quân
 - **Phân công trách nhiệm**: Chủ trì thiết kế & cài đặt `De6.Booking.Domain` (Máy trạng thái nghiệp vụ, Điều phối viên `CommandCoordinator`, Xác thực định danh `CommandIdentityValidator`), điều phối hợp đồng dữ liệu chuẩn hóa `De6.Contracts`, và cài đặt thuật toán gửi nhân bản đồng bộ `SynchronousReplicaSender` (`De6.Cluster.Replication`).
 - **Mã nguồn thực hiện & kiểm chứng**:

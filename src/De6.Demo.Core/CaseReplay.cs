@@ -12,6 +12,7 @@ public sealed record CaseFrame(Guid Run, Guid Request, Guid Dataset, string Prof
     string? Error, string Hash, DateTimeOffset[] Sends, T07Reply[] Replies, T07Reply? Lookup,
     SqlCopy[] Seed, SqlCopy[] Copies, string SqlStage, string Authority, DateTimeOffset?[] Times, bool Verified, string CaseId, CaseStep[] Steps)
 {
+    public string DisplayId => DemoCase.FromTechnicalId(CaseId).DisplayId;
     public int Stage => CaseId != "T07" ? Steps.Count(s => s.Time.HasValue) : Array.FindLastIndex(Times, t => t.HasValue) + 1;
 }
 

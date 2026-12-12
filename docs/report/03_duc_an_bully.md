@@ -1,5 +1,7 @@
 # Bầu chọn Bully, quyền phục vụ và phục hồi
 
+> Các mã T trong phần kỹ thuật dưới đây theo thiết kế gốc. Khi thuyết trình, dùng [bảng đối chiếu T01–T15](../testing/TEST_MATRIX.md). Các ca demo liên quan gồm T12 (ứng viên thiếu dữ liệu), T13 (Backup tham gia lại) và T14 (mất heartbeat).
+
 **Đồ án Các hệ thống phân tán PTIT · Nhóm 9 · Đề 6 · Phần Đức An, Huy thực hiện thay**
 
 Cụm bán vé có ba node S1, S2, S3. Khi primary xảy ra sự cố, hệ thống cần tìm một ứng viên, xác định lịch sử được giữ và cấp lại quyền ghi. Đề 6 dùng Bully cho bước đầu. Control, fencing và đối soát dữ liệu theo V13 quyết định hai bước sau. [Phân công A1–A6](../team/Phan_Cong_Nhom9.md) · [Thiết kế V13](../De6_Thiet_Ke_Trien_Khai_V13.md)
@@ -107,7 +109,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test.ps1 -Configur
 
 Lần kiểm chứng ngày 19-11-2026 sau khi sửa fixture, build Release đạt 0 lỗi và 0 cảnh báo. Smoke đạt 23/23, Control/Bully đạt 22/22 và Domain đạt 89/89. Bộ Control dùng đồng hồ, vận chuyển hoặc store giả lập cho các tình huống liên quan. Lần chạy SQL đã qua replay và 27 ca nâng cao. Bộ SQL đầy đủ còn cần xác nhận lại sau timeout kết nối và sau khi sửa kỳ vọng của test schema bị sửa trái phép.
 
-Khi chạy G3/G4, ghi commit SHA, node và dataset, round và epoch, RunId, mốc K, hash/digest, lỗi được tạo, trạng thái cổng trước/sau và kết quả client. Giữ trạng thái nghiệm thu theo ma trận đến khi có record của cụm thật. Các đường nối lịch heartbeat, Host/TCP, quản trị fencing, replay và archive/repair vẫn cần tích hợp. [PR #5](https://github.com/huyhcm2k5it/DoAnHTPT_Nhom9_2026/pull/5) · [Ma trận T01–T36](../testing/TEST_MATRIX.md) · [Mẫu ghi bằng chứng](../testing/TEST_RECORD_TEMPLATE.md)
+Khi chạy G3/G4, ghi commit SHA, node và dataset, round và epoch, RunId, mốc K, hash/digest, lỗi được tạo, trạng thái cổng trước/sau và kết quả client. Giữ trạng thái nghiệm thu theo ma trận đến khi có record của cụm thật. Các đường nối lịch heartbeat, Host/TCP, quản trị fencing, replay và archive/repair vẫn cần tích hợp. [PR #5](https://github.com/huyhcm2k5it/DoAnHTPT_Nhom9_2026/pull/5) · [Ma trận 15 ca và mã kỹ thuật](../testing/TEST_MATRIX.md) · [Mẫu ghi bằng chứng](../testing/TEST_RECORD_TEMPLATE.md)
 
 ## 9. Câu hỏi bảo vệ
 

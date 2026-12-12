@@ -1,5 +1,7 @@
 # Primary-backup và phục hồi
 
+> Các mã T trong phần kỹ thuật dưới đây theo thiết kế gốc. Khi thuyết trình, dùng [bảng đối chiếu T01–T15](../testing/TEST_MATRIX.md). Dùng T08 cho mất nhân bản, T09 cho mất ACK và T10 cho Primary dừng trước phản hồi.
+
 Phần này do Huy, Gia Quân và Đức An cùng hoàn thiện. Mỗi người trình bày phần gắn với module và test mình trực tiếp làm. Đây là khung báo cáo, chưa phải kết luận nghiệm thu.
 
 Nguồn sách là ND14/ND12 và sách Nguyễn Xuân Anh, *Bài giảng Hệ thống phân tán*, mục 2.8.5.2 về giao thức dựa trên bản chính, tr. 106–107, cùng mục 2.6.6 về phục hồi, tr. 88. Phạm vi kỹ thuật là V13 mục 10–14 và 20–23.

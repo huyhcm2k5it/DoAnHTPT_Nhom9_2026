@@ -106,10 +106,12 @@ Dashboard có hai tab **Local · một máy** và **LAN · ba máy**. Ở tab LA
 - **Cụm hiện tại · chỉ theo dõi:** xem trạng thái; ngắt theo dõi giữ Host chạy.
 - **Bộ demo LAN · điều khiển qua agent:** chạy ca có gây lỗi, đối soát và phục hồi. Mỗi ca tạo database thử riêng trên từng máy, giữ nguyên database trước đó.
 
+Tra mã demo, mã kỹ thuật và kết quả cần quan sát trong [ma trận kiểm thử](docs/testing/TEST_MATRIX.md). Khi trình bày, dùng T01–T15. Script, tệp JSON và đường dẫn bằng chứng dùng mã kỹ thuật cũ. Ví dụ, T10 trên Dashboard tương ứng T16 trong log.
+
 **Bộ demo chính thức có 15 ca** theo [ma trận kiểm thử](docs/testing/TEST_MATRIX.md):
 
-- **10 ca Dashboard:** `T07`, `T08`, `T10`, `T11`, `T16`, `T17`, `T18`, `T20`, `T22`, `T29`.
-- **5 ca thao tác tay:** `T01`, `T02`, `T03`, `T04`, `T09`; xem [hướng dẫn thực hiện](docs/testing/MANUAL_DEMO_TESTS.md). Người chạy ghi record, chế độ thủ công không tự báo PASS.
+- **10 ca Dashboard:** `T06`, `T07`, `T08`, `T09`, `T10`, `T11`, `T12`, `T13`, `T14`, `T15`.
+- **5 ca thao tác tay:** `T01`, `T02`, `T03`, `T04`, `T05`; xem [hướng dẫn thực hiện](docs/testing/MANUAL_DEMO_TESTS.md). Người chạy ghi record, chế độ thủ công không tự báo PASS.
 
 Các test unit/SQL/TLS/expiry vẫn là hồi quy kỹ thuật hỗ trợ. Kết quả fixture/loopback và nghiệm thu ba laptop được ghi riêng ở phần bằng chứng; các báo cáo cũ giữ nguyên mã và kết quả lịch sử.
 
@@ -122,9 +124,9 @@ Tab Hiệu năng là công cụ đo bổ trợ, không thêm mã test vào bộ 
 
 ![Quầy bán vé WinForms với TicketId lấy lại từ server](docs/testing/evidence/v13/05-ticket-after-client-restart.png)
 
-**Dashboard — kết quả T17 qua ba Agent trên loopback**
+**Dashboard — kết quả demo T11 (ảnh cũ ghi T17) qua ba Agent trên loopback**
 
-![Dashboard LAN với kết quả T17 và trạng thái ba node](docs/testing/evidence/v13-followup/dashboard-lan-pass.png)
+![Dashboard LAN với kết quả demo T11 (mã kỹ thuật T17) và trạng thái ba node](docs/testing/evidence/v13-followup/dashboard-lan-pass.png)
 
 Ảnh lấy từ fixture SQL/TLS thật trên một máy. Đây là bằng chứng giao diện và giao thức, chưa phải nghiệm thu ba laptop vật lý.
 
@@ -188,20 +190,20 @@ Trong **LAN · ba máy → Cụm & kiểm thử**, chọn ca rồi bấm **Chu�
 
 | Ca | Điều cần chỉ ra khi trình bày |
 | --- | --- |
-| T07 | Hai lần gửi cùng mã, cùng nội dung. Đối chiếu mã lượt giữ từ GET_RESULT và ba bản SQL. UNKNOWN vẫn cần tra cứu. |
-| T08 | Đổi ghế hoặc đổi quầy nhưng dùng lại mã. Kiểm tra hai phản hồi REQUEST_CONFLICT. |
-| T10 | Đã ghi cục bộ nhưng chưa nhân bản. So sánh K với Stable và kết quả sau khi gỡ chặn. |
-| T11 | S1 đã ghi nhưng thiếu ACK. Đối chiếu kết quả trước và sau khi gửi lại. |
-| T16 | S3 dừng trước phản hồi. Xem bằng chứng dừng, quyền ghi của S2 và lượt giữ cũ. |
-| T17 | Quầy khởi động lại. Đối chiếu yêu cầu chờ đã lưu và kết quả SDK tìm lại. |
-| T18 | S2 được đề cử khi chậm hơn S1. Theo dõi đối soát, cấp quyền và S3 tham gia lại. |
-| T20 | S1 dừng rồi trở lại. Kiểm tra S3/S2 vẫn phục vụ và dữ liệu cuối ca trên S1. |
-| T22 | S3 vẫn chạy khi mất heartbeat. S2 bị từ chối cấp quyền, không phát sinh giao dịch. |
-| T29 | Đọc trước và sau Stable. Nếu hết thời gian chờ, xem bằng chứng Host đã nhận yêu cầu đọc. |
+| T06 | Hai lần gửi cùng mã, cùng nội dung. Đối chiếu mã lượt giữ từ GET_RESULT và ba bản SQL. UNKNOWN vẫn cần tra cứu. |
+| T07 | Đổi ghế hoặc đổi quầy nhưng dùng lại mã. Kiểm tra hai phản hồi REQUEST_CONFLICT. |
+| T08 | Đã ghi cục bộ nhưng chưa nhân bản. So sánh K với Stable và kết quả sau khi gỡ chặn. |
+| T09 | S1 đã ghi nhưng thiếu ACK. Đối chiếu kết quả trước và sau khi gửi lại. |
+| T10 | S3 dừng trước phản hồi. Xem bằng chứng dừng, quyền ghi của S2 và lượt giữ cũ. |
+| T11 | Quầy khởi động lại. Đối chiếu yêu cầu chờ đã lưu và kết quả SDK tìm lại. |
+| T12 | S2 được đề cử khi chậm hơn S1. Theo dõi đối soát, cấp quyền và S3 tham gia lại. |
+| T13 | S1 dừng rồi trở lại. Kiểm tra S3/S2 vẫn phục vụ và dữ liệu cuối ca trên S1. |
+| T14 | S3 vẫn chạy khi mất heartbeat. S2 bị từ chối cấp quyền, không phát sinh giao dịch. |
+| T15 | Đọc trước và sau Stable. Nếu hết thời gian chờ, xem bằng chứng Host đã nhận yêu cầu đọc. |
 
 - **Đối soát SQL** hiển thị các ảnh chụp dữ liệu đã ghi trong ca. K là chỉ số đã áp dụng cục bộ. So sánh cả HeadHash, Digest và kết quả đối chiếu lịch sử trên ba máy. Lượt giữ có thể đã hết hạn sau 60 giây.
 - **Bằng chứng** cho biết mã ca, mã yêu cầu và các giá trị đầy đủ. **Các bước và log** giữ nhật ký vận hành. Mốc DONE xác nhận một bước đã xong. PASS là kết luận của bộ chạy sau khi đối soát cuối ca.
-- Vào **LAN · ba máy → Cụm & kiểm thử → Xem lại ca**, chọn một tệp `controller/cases/<profile>/<Txx>/<runId>/observations.jsonl`. Có thể xem khi chưa kết nối. Dùng danh sách thả xuống để đổi ca ngay trong màn hình LAN. Dashboard giữ bản bạn chọn và tìm bản ghi có thời gian sửa gần nhất của từng ca khác trong cùng thư mục `cases`. Các ca có thể thuộc các lượt chạy khác nhau. Nếu chỉ có một tệp rời thì danh sách chỉ hiện ca đó.
+- Vào **LAN · ba máy → Cụm & kiểm thử → Xem lại ca**, chọn một tệp `controller/cases/<profile>/<mã-kỹ-thuật>/<runId>/observations.jsonl`. Có thể xem khi chưa kết nối. Dùng danh sách thả xuống để đổi ca ngay trong màn hình LAN. Dashboard giữ bản bạn chọn và tìm bản ghi có thời gian sửa gần nhất của từng ca khác trong cùng thư mục `cases`. Các ca có thể thuộc các lượt chạy khác nhau. Nếu chỉ có một tệp rời thì danh sách chỉ hiện ca đó.
 - **Trước**, **Sau** và **Phát lại** di chuyển giữa các mốc đã ghi. Ba thẻ **BẢN GHI SQL** hiển thị ảnh ban đầu hoặc ảnh SQL đã có ở mốc tương ứng, theo giờ máy xem. Màn hình này chỉ đọc tệp. Chọn **Về điều phối LAN** để xem trạng thái trực tiếp. Chuyển chế độ xem không dừng ca đang chạy.
 
 ### Giữ ca cũ khi sửa code

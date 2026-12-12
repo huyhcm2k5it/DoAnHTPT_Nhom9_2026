@@ -11,20 +11,10 @@ public sealed record DemoScenarioOptions(int MutationTimeoutSeconds = 60);
 public sealed class DemoAssertionException(string message) : Exception(message);
 public sealed class DemoScenario : IAsyncDisposable
 {
-    public static readonly string[] CaseIds = ["T07", "T08", "T10", "T11", "T16", "T17", "T18", "T20", "T22", "T29"];
-    public static readonly Dictionary<string, string> Names = new()
-    {
-        ["T07"] = "Retry cùng RequestId",
-        ["T08"] = "Xung đột RequestId",
-        ["T10"] = "Local commit, mất replication",
-        ["T11"] = "Backup commit, mất ACK",
-        ["T16"] = "Primary crash trước response",
-        ["T17"] = "Mất response, restart client",
-        ["T18"] = "Candidate thiếu dữ liệu",
-        ["T20"] = "Backup crash và rejoin",
-        ["T22"] = "Thiếu fence không promote",
-        ["T29"] = "Không đọc projection chưa Stable"
-    };
+    public static readonly string[] CaseIds = DemoCase.Automated.Select(item => item.TechnicalId).ToArray();
+    public static readonly Dictionary<string, string> Names =
+        DemoCase.Automated.ToDictionary(item => item.TechnicalId, item => item.Title);
+    public string DisplayId => DemoCase.FromTechnicalId(CaseId).DisplayId;
     public DemoEnvironment Environment { get; }
     public string CaseId { get; }
     public Guid RunId { get; } = Guid.NewGuid();
@@ -458,7 +448,7 @@ public sealed class DemoScenario : IAsyncDisposable
             durations = durations.ToArray()
         };
         Evidence("report", report);
-        var html = "<!doctype html><meta charset='utf-8'><title>" + CaseId + "</title><style>body{font:16px Segoe UI;max-width:1000px;margin:40px auto}pre{white-space:pre-wrap;background:#f4f6fa;padding:20px}</style><h1>" + CaseId + " — " + Names[CaseId] + "</h1><p>" + (Environment.Profile.Mode == "LOCAL" ? "LOCAL · ba tiến trình · chung máy và SQL instance" : "LAN · agent từng node · SQL local từng máy; nếu chạy mô phỏng cùng máy phải ghi rõ trong báo cáo") + "</p><pre>" + WebUtility.HtmlEncode(JsonSerializer.Serialize(report, DemoJson.Options)) + "</pre>";
+        var html = "<!doctype html><meta charset='utf-8'><title>" + DisplayId + "</title><style>body{font:16px Segoe UI;max-width:1000px;margin:40px auto}pre{white-space:pre-wrap;background:#f4f6fa;padding:20px}</style><h1>" + DisplayId + " — " + WebUtility.HtmlEncode(Names[CaseId]) + "</h1><p>Mã kỹ thuật trong log và thư mục bằng chứng: <code>" + CaseId + "</code></p><p>" + (Environment.Profile.Mode == "LOCAL" ? "LOCAL · ba tiến trình · chung máy và SQL instance" : "LAN · agent từng node · SQL local từng máy; nếu chạy mô phỏng cùng máy phải ghi rõ trong báo cáo") + "</p><pre>" + WebUtility.HtmlEncode(JsonSerializer.Serialize(report, DemoJson.Options)) + "</pre>";
         File.WriteAllText(Path.Combine(Folder, "report.html"), html, new UTF8Encoding(false));
     }
     public async ValueTask DisposeAsync()

@@ -546,12 +546,12 @@ Các lập luận là kiểm tra thuật toán trong mô hình đã nêu. Chươ
 
 ## 20 Kế hoạch kiểm thử và điều kiện đạt
 
-**Bộ demo chính thức chốt ngày 11/12/2026 có đúng 15 ca: 10 ca Dashboard và 5 ca thao tác tay.** Danh sách và điều kiện đạt dùng chung tại [TEST_MATRIX](testing/TEST_MATRIX.md); giữ nguyên mã để đối chiếu code và record.
+**Bộ demo chính thức chốt ngày 11/12/2026 có đúng 15 ca: 10 ca Dashboard và 5 ca thao tác tay.** Danh sách và điều kiện đạt dùng chung tại [TEST_MATRIX](testing/TEST_MATRIX.md). Dùng mã demo khi trình bày. Khi đối chiếu script, log và record cũ, dùng mã kỹ thuật theo bảng ánh xạ trong TEST_MATRIX.
 
-| Hình thức | Mã ca hiện hành | Cách thực hiện |
+| Hình thức | Mã demo | Cách thực hiện |
 | --- | --- | --- |
-| Dashboard — 10 ca | T07, T08, T10, T11, T16, T17, T18, T20, T22, T29 | Chuẩn bị ca, chạy từng bước; xác nhận riêng khi bootstrap/promotion |
-| Thao tác tay — 5 ca | T01, T02, T03, T04, T09 | Chế độ Bán vé thủ công, các quầy WinForms; người chạy ghi record theo [hướng dẫn](testing/MANUAL_DEMO_TESTS.md) |
+| Dashboard — 10 ca | T06, T07, T08, T09, T10, T11, T12, T13, T14, T15 | Chuẩn bị ca, chạy từng bước; xác nhận riêng khi bootstrap/promotion |
+| Thao tác tay — 5 ca | T01, T02, T03, T04, T05 | Chế độ Bán vé thủ công, các quầy WinForms; người chạy ghi record theo [hướng dẫn](testing/MANUAL_DEMO_TESTS.md) |
 
 Mỗi record gồm commit SHA, DatasetId, epoch, IP/node, cấu hình timeout, mốc gây lỗi nếu có, request/event/hash, log ba máy và SQL oracle. Tách rõ LocalApplied, Stable và FINAL. Ca tay không tự có kết luận PASS; ca Dashboard chỉ PASS khi đủ bước và đối chiếu SQL cuối ca.
 
@@ -561,11 +561,11 @@ Unit, contract fixture, SQL, framing/TLS, SDK/pending, authority, expiry/migrati
 
 ### 20.2 Phạm vi demo và cách kết luận
 
-T01 kiểm tra khởi tạo/quyền phục vụ. T02/T03/T04/T09 minh họa nghiệp vụ và tương tranh. T07/T08 kiểm identity/dedup. T10/T11/T29 kiểm nhân bản, Stable và điều kiện FINAL. T16/T17 kiểm phục hồi kết quả khi mất phản hồi. T18/T20/T22 kiểm candidate, Rejoin và fencing.
+T01 kiểm tra khởi tạo/quyền phục vụ. T02/T03/T04/T05 minh họa nghiệp vụ và tương tranh. T06/T07 kiểm identity/dedup. T08/T09/T15 kiểm nhân bản, Stable và điều kiện FINAL. T10/T11 kiểm phục hồi kết quả khi mất phản hồi. T12/T13/T14 kiểm candidate, Rejoin và fencing.
 
 Giữ nguyên các yêu cầu nghiệp vụ V13: HOLD 60 giây, EXPIRE qua coordinator/replication, tra vé đúng owner, SQL bền vững, TLS và quyền phục vụ sau đối soát. Việc chọn bộ trình diễn không thay các quy tắc đó. Các bảng mở rộng trong lịch sử Git hoặc các báo cáo cũ chỉ phục vụ truy vết, không phải danh sách ca demo hiện hành.
 
-Chạy T09 cuối phần nghiệp vụ trên ca thủ công mới; các ca tự động có dữ liệu riêng. Giữ dữ liệu và record cũ khi chuyển ca. Chỉ kết luận PASS đúng phạm vi bằng chứng, không suy từ build/unit thành nghiệm thu ba laptop hoặc chứng minh mọi lịch thực thi.
+Chạy T05 cuối phần nghiệp vụ trên ca thủ công mới; các ca tự động có dữ liệu riêng. Giữ dữ liệu và record cũ khi chuyển ca. Chỉ kết luận PASS đúng phạm vi bằng chứng, không suy từ build/unit thành nghiệm thu ba laptop hoặc chứng minh mọi lịch thực thi.
 
 ### 20.3 Baseline được chạy trước khi cập nhật tài liệu
 
@@ -575,7 +575,7 @@ Chạy T09 cuối phần nghiệp vụ trên ca thủ công mới; các ca tự 
 | Smoke và 11 unit harness | 12/12 harness exit 0; Domain 175/175, TLS loopback và demo safeguards đạt | Có test dùng fake I/O; không đồng nhất toàn bộ với LAN |
 | Full SQL Persistence integration | PASS | Database fixture riêng; ba Host/TLS cục bộ, không ba laptop |
 | Host SQL probe | Lần đầu 1 lỗi timeout; chạy lại nguyên code đạt 0 failure | Fixture 2 giây dễ timeout; giữ cả hai log, cần siết lý do rejection |
-| 10 scenario Dashboard/Core LOCAL | T07/T08/T10/T11/T16/T17/T18/T20/T22/T29 đều PASS | SQL/TLS thật, ba process cùng máy/cùng SQL instance |
+| 10 scenario Dashboard/Core LOCAL (mã kỹ thuật) | T07/T08/T10/T11/T16/T17/T18/T20/T22/T29 đều PASS | SQL/TLS thật, ba process cùng máy/cùng SQL instance |
 | MainForm thật với SDK/TLS/SQL | PASS 35 kiểm tra; giữ, hủy, giữ lại, mua; ba DB cùng 4 event/result và 1 vé, hash/digest khớp | Không tự gõ LoginForm; không tiền thật; không LAN vật lý |
 | Probe race của Coordinator/Control thật với I/O giả | Tái hiện lỗi 2/2; exit 1 có chủ ý để báo vi phạm | Code baseline vẫn chưa sửa lỗi Maintenance |
 | Database LAN S1 trước/sau | Không đổi: K=0, 10 ghế, 0 vé; hash và metadata giữ nguyên | Chỉ xác nhận database local đã kiểm |
@@ -597,9 +597,9 @@ Các kết quả trên giữ nguyên phạm vi và thời điểm của hồ sơ
 | Thành viên | Trách nhiệm | Điều kiện bàn giao |
 | --- | --- | --- |
 | Huy | Schema, transaction Apply, receiver, oracle và rebuild projection | Nguyên tử, FK/UNIQUE, SQL failure handling và receipt sau commit |
-| Gia Quân | Domain/Contracts, coordinator, dedup, snapshot và replication sender | T02, T03, T04, T07, T08, T09, T10, T11, T29; công bố FINAL đúng sự kiện và mốc Stable |
-| Đức An | Bully, authority gate, manifest/recovery và peer identity | T18, T20, T22; cách ly writer cũ và cấp quyền sau đối soát |
-| Văn Khoa | WinForms, SDK/pending/reconnect, framing TCP và kết nối client | T16, T17 và giao diện năm ca tay; hiển thị trạng thái có thẩm quyền và giữ đúng RequestId |
+| Gia Quân | Domain/Contracts, coordinator, dedup, snapshot và replication sender | T02, T03, T04, T05, T06, T07, T08, T09, T15; công bố FINAL đúng sự kiện và mốc Stable |
+| Đức An | Bully, authority gate, manifest/recovery và peer identity | T12, T13, T14; cách ly writer cũ và cấp quyền sau đối soát |
+| Văn Khoa | WinForms, SDK/pending/reconnect, framing TCP và kết nối client | T10, T11 và giao diện năm ca tay; hiển thị trạng thái có thẩm quyền và giữ đúng RequestId |
 
 G0 chốt DTO/canonical bytes/schema và các quy tắc V13. G1 kiểm tra domain/SQL/coordinator một server bằng unit hoặc local integration; chưa gọi đó là PASS chịu lỗi. G2 có ít nhất primary+backup thật để nghiệm thu FINAL/dedup; chạy lại test đầu cuối. G3 đủ ba server để nghiệm thu crash/candidate stale/rejoin. G4 ghép Bully với fencing/manifest, lỗi TCP/SQL và client restart. G5 hoàn thiện số liệu, đối chiếu nội dung học và video demo.
 

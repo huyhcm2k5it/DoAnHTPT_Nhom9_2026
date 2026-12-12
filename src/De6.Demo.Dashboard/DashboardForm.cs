@@ -46,12 +46,14 @@ public sealed class DashboardForm : Form
         layout.RowStyles.Add(new(SizeType.Absolute, 60)); layout.RowStyles.Add(new(SizeType.Absolute, 66)); layout.RowStyles.Add(new(SizeType.Percent, 58)); layout.RowStyles.Add(new(SizeType.Percent, 42));
         var header = new Panel { Dock = DockStyle.Fill, BackColor = Navy, Padding = new Padding(18) };
         header.Controls.Add(new Label { Text = "DE6  /  GIÁM SÁT & KIỂM THỬ", ForeColor = Color.White, Font = new Font("Segoe UI", 21, FontStyle.Bold), AutoSize = true, Location = new(18, 10) });
-        header.Controls.Add(new Label { Text = "MỘT MÁY  ·  3 server thật · TCP/TLS và SQL thật · Kiểm thử trong cùng máy", ForeColor = Color.FromArgb(173, 197, 231), AutoSize = true, Location = new(21, 55) });
+        header.Controls.Add(new Label { Text = "LOCAL   ·   T06–T15   ·   3 server trên một máy   ·   TCP/TLS và SQL thật", ForeColor = Color.FromArgb(173, 197, 231), AutoSize = true, Location = new(21, 55) });
         var info = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(2, 18, 0, 0) }; info.Controls.Add(profile);
         var nodes = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3 };
         foreach (var c in cards) { nodes.ColumnStyles.Add(new(SizeType.Percent, 33.333f)); nodes.Controls.Add(c); }
         var controls = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 12, 0, 0), WrapContents = false, AutoScroll = true };
-        cases.Items.AddRange(DemoScenario.CaseIds.Select(c => (object)(c + " · " + DemoScenario.Names[c])).ToArray()); cases.SelectedIndex = 0;
+        cases.Items.AddRange(DemoCase.Automated.ToArray());
+        cases.DropDownWidth = 365;
+        cases.SelectedIndex = 0;
         foreach (var b in new[] { prepare, next, stop, report, accounts, resume }) { b.Height = 36; b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderColor = Color.FromArgb(207, 218, 232); b.BackColor = Color.White; }
         prepare.BackColor = Blue; prepare.ForeColor = Color.White; next.BackColor = Color.FromArgb(225, 237, 255);
         controls.Controls.AddRange([cases, prepare, next, stop, report, accounts, resume]);
@@ -64,7 +66,8 @@ public sealed class DashboardForm : Form
         steps.DefaultCellStyle.WrapMode = DataGridViewTriState.True; steps.DefaultCellStyle.Padding = new Padding(6); steps.ColumnHeadersHeight = 36;
         steps.EnableHeadersVisualStyles = false; steps.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(230, 237, 247); steps.ColumnHeadersDefaultCellStyle.ForeColor = Ink;
         layout.Controls.Add(header); layout.Controls.Add(info); layout.Controls.Add(nodes); layout.Controls.Add(controls); layout.Controls.Add(state); layout.Controls.Add(steps); layout.Controls.Add(timeline);
-        var tabs = new TabControl { Dock = DockStyle.Fill }; var localPage = new TabPage("Local · một máy"); localPage.Controls.Add(layout); var lanPage = new TabPage("LAN · ba máy"); lan = new LanDashboardControl(repo); lanPage.Controls.Add(lan); tabs.TabPages.Add(localPage); tabs.TabPages.Add(lanPage); Controls.Add(tabs);
+        var tabs = new TabControl { Dock = DockStyle.Fill }; var localPage = new TabPage("Local · một máy"); localPage.Controls.Add(layout); var lanPage = new TabPage("LAN · ba máy"); lan = new LanDashboardControl(repo); lanPage.Controls.Add(lan); tabs.TabPages.Add(localPage); tabs.TabPages.Add(lanPage);
+        Controls.Add(tabs);
         if(openLan || lanProfile is not null || recording != null) tabs.SelectedTab=lanPage;
         if (recording != null) Shown += async (_,_) => await lan.OpenRecording(recording);
         else if(lanProfile is not null) Shown += async (_,_) => await lan.ConnectFromLauncher(lanProfile);
@@ -93,12 +96,14 @@ public sealed class DashboardForm : Form
     private async Task Prepare()
     {
         if (scenario is not null && scenario.Verdict != "PASS" && MessageBox.Show(this, "Ca hiện tại chưa hoàn tất. Dừng ca và giữ bằng chứng để chuẩn bị profile mới?", "Đổi ca", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-        await Stop(); var caseId = cases.Text[..3]; Log("Đang tạo profile và ba database riêng cho " + caseId + "…");
+        if (cases.SelectedItem is not DemoCase selected) return;
+        await Stop();
+        Log($"Đang tạo profile và ba database riêng cho {selected.DisplayId}…");
         DemoEnvironment.EnsurePortsFree();
         var token = operation?.Token ?? default;
         var p = await Task.Run(() => DemoProfile.CreateAsync(repository, evidenceRoot, token), token);
         token.ThrowIfCancellationRequested();
-        environment = new(p); await environment.Start(token); token.ThrowIfCancellationRequested(); scenario = new(environment, caseId);
+        environment = new(p); await environment.Start(token); token.ThrowIfCancellationRequested(); scenario = new(environment, selected.TechnicalId);
         scenario.Changed += message => { if (!IsDisposed) BeginInvoke(() => { Log(message); Render(); }); };
         profile.Text = $"{p.ProfileId}  ·  Dataset {p.DatasetId}  ·  SQL local  ·  Chưa cấp Primary"; Render(); await Poll();
     }
@@ -112,7 +117,6 @@ public sealed class DashboardForm : Form
             if (!approved) return;
         }
         await scenario.Advance(approved); Render();
-        if (scenario.NextStep > 0) profile.Text = $"{environment!.Profile.ProfileId} · Dataset {environment.Profile.DatasetId} · LOCAL · {scenario.CaseId}";
     }
     private async Task Stop()
     {
@@ -167,7 +171,7 @@ public sealed class DashboardForm : Form
     private void Render()
     {
         if (scenario is null) return;
-        if (environment is not null) profile.Text = $"{environment.Profile.ProfileId} · Dataset {environment.Profile.DatasetId} · LOCAL · {scenario.CaseId}";
+        if (environment is not null) profile.Text = $"LOCAL · {scenario.DisplayId} · {environment.Profile.ProfileId} · Dataset {environment.Profile.DatasetId}";
         steps.Rows.Clear(); for (int i = 0; i < scenario.Steps.Count; i++) { var s = scenario.Steps[i]; int row = steps.Rows.Add(i + 1, s.Title, s.Expected, i < scenario.NextStep ? "DONE" : i == scenario.NextStep ? scenario.Verdict : "WAIT"); if (i < scenario.NextStep) steps.Rows[row].DefaultCellStyle.ForeColor = Color.FromArgb(18, 126, 81); }
         verdict.Text = scenario.Verdict; verdict.ForeColor = scenario.Verdict == "PASS" ? Color.FromArgb(18, 126, 81) : scenario.Verdict is "FAIL" or "BLOCKED" ? Color.Firebrick : Blue;
         expectation.Text = scenario.Error ?? (scenario.NextStep < scenario.Steps.Count ? scenario.Steps[scenario.NextStep].Expected : "Đã đối chiếu bằng chứng. Báo cáo LOCAL đã được lưu.");

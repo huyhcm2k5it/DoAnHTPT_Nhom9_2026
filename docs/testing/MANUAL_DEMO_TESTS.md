@@ -1,6 +1,6 @@
 # Hướng dẫn 5 ca thao tác tay
 
-Bộ demo chính thức gồm đúng **5 ca tay T01/T02/T03/T04/T09** và **10 ca Dashboard** trong [ma trận](TEST_MATRIX.md). Tài liệu này hướng dẫn năm ca tay, không thêm mã test. Code Dashboard và nghiệp vụ giữ nguyên.
+Bộ demo chính thức gồm đúng **5 ca tay T01/T02/T03/T04/T05** và **10 ca Dashboard** trong [ma trận](TEST_MATRIX.md). Tài liệu này hướng dẫn năm ca tay, không thêm mã test. T05 bán hết 10 ghế tương ứng với mã kỹ thuật T09 trong dữ liệu cũ.
 
 ## Chuẩn bị chung
 
@@ -40,12 +40,12 @@ Thực hiện từng ca trên bộ dữ liệu phù hợp. Khi cần 10 ghế tr
 - **Bằng chứng:** lịch sử hai reservation và trạng thái ghế sau hội tụ. Giữ lại là một yêu cầu mới hợp lệ, không sửa/reuse RequestId của lượt cũ.
 - **Giải thích:** hủy lượt giữ giải phóng ghế nhưng vẫn giữ lịch sử; vé SOLD không thuộc thao tác hủy này.
 
-## T09 — Bán đủ 10 ghế và kiểm tra yêu cầu dư
+## T05 — Bán đủ 10 ghế và kiểm tra yêu cầu dư
 
 - **Thao tác:** chạy cuối phần nghiệp vụ, bắt đầu bằng ca thủ công mới có 10 ghế trống. Phân chia ghế cho các quầy; lần lượt HOLD rồi CONFIRM từng ghế trước hạn. Khi đủ 10 ghế SOLD, thử chọn/giữ lại một ghế đã bán.
 - **Cần thấy:** toàn bộ ghế SOLD; không tạo thêm lượt mua cho ghế SOLD. Giao diện khóa thao tác không hợp lệ; nếu có yêu cầu đến server thì server cũng phải từ chối.
 - **Bằng chứng:** SQL đúng 10 ticket và 10 ghế SOLD, mỗi ghế một vé; ghi ảnh ba quầy và kết quả đồng bộ.
-- **Giải thích:** giới hạn 10 vé thuộc chuyến 1 cố định của đồ án. Không reset/xóa dữ liệu giữa T09 để tạo cảm giác bán vượt 10 vé hợp lệ.
+- **Giải thích:** giới hạn 10 vé thuộc chuyến 1 cố định của đồ án. Không reset/xóa dữ liệu giữa T05 để tạo cảm giác bán vượt 10 vé hợp lệ.
 
 ## Ghi kết luận và chuyển ca
 

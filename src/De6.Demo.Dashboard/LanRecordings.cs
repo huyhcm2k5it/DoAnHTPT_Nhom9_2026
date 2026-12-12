@@ -68,7 +68,7 @@ internal sealed class LanRecordings : UserControl
         {
             records = items;
             selector.Items.Clear();
-            foreach (var item in records) selector.Items.Add($"{item.CaseId} · {DemoScenario.Names[item.CaseId]}");
+            foreach (var item in records) selector.Items.Add(DemoCase.FromTechnicalId(item.CaseId));
             selector.SelectedIndex = Array.FindIndex(items, item => item.CaseId == selected.CaseId);
         }
         finally { binding = false; }
@@ -82,7 +82,7 @@ internal sealed class LanRecordings : UserControl
         panel.Visible = false;
         message.Visible = true;
         message.Text = "Đang đọc bản ghi…";
-        status.Text = $"{item.CaseId} · Chỉ đọc";
+        status.Text = $"{DemoCase.FromTechnicalId(item.CaseId).DisplayId} · Chỉ đọc";
         UpdateCards([], "");
         try
         {
@@ -93,14 +93,14 @@ internal sealed class LanRecordings : UserControl
         catch (Exception ex)
         {
             if (!IsDisposed && ticket == generation)
-                message.Text = $"Không đọc được {item.CaseId}. {ex.Message}\nChọn bản ghi khác để tiếp tục.";
+                message.Text = $"Không đọc được {DemoCase.FromTechnicalId(item.CaseId).DisplayId}. {ex.Message}\nChọn bản ghi khác để tiếp tục.";
         }
     }
 
     private void Display(CaseFrame data, string file)
     {
         var time = data.Steps.FirstOrDefault()?.Time?.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss") ?? "Chưa có mốc";
-        status.Text = $"CHỈ ĐỌC   ·   {records.Length} ca   ·   {data.CaseId}   ·   {time}   ·   Phiên {data.Profile}   ·   Dữ liệu đã lưu";
+        status.Text = $"CHỈ ĐỌC   ·   {records.Length} ca   ·   {data.DisplayId}   ·   {time}   ·   Phiên {data.Profile}   ·   Dữ liệu đã lưu";
         panel.ShowFrame(data, file);
         message.Visible = false;
         panel.Visible = true;

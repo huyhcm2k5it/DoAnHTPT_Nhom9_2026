@@ -15,7 +15,7 @@ Từ thư mục repository:
 1. Chọn mã ca, bấm **Chuẩn bị ca mới**. Chương trình tạo profile mới và ba DB `De6_DemoCtl_<ProfileId>_S1/S2/S3`; không reset hoặc tái sử dụng DB cũ.
 2. Bấm **Xác nhận & cấp quyền** để bootstrap profile seed. S3 ban đầu là Primary, S1/S2 là Backup.
 3. Bấm **Chạy bước kế tiếp** để xem từng mốc, đối chiếu ba thẻ server và bằng chứng ở dòng thời gian.
-4. T16/T18 dừng tại bước cấp Primary mới để người vận hành xác nhận. T22 phải từ chối khi không có fence.
+4. T10/T12 dừng tại bước cấp Primary mới để người vận hành xác nhận. T14 phải từ chối khi không có fence.
 5. **Xem báo cáo** mở HTML; **Dừng cụm** giữ dữ liệu SQL và dừng các tiến trình của profile. Đóng dashboard cũng thực hiện dọn tiến trình.
 
 Trên thẻ server, **Mở quầy** mở menu client A/B/C. Lấy thông tin đăng nhập của riêng profile tại **Tài khoản demo**. Không dùng tài khoản/chứng thư LAN cho bộ local.
@@ -34,20 +34,22 @@ Mặc định profile và bằng chứng nằm trong `%USERPROFILE%\Documents\Ch
 
 ## Bộ demo chính thức: 10 Dashboard + 5 thao tác tay
 
-Tab Local tự động có đúng 10 mã bên dưới, cùng danh sách với tab LAN. Năm ca tay T01/T02/T03/T04/T09 được hướng dẫn riêng trong [MANUAL_DEMO_TESTS](../testing/MANUAL_DEMO_TESTS.md), dùng chế độ Bán vé thủ công của tab LAN và các quầy; không chèn giao dịch tay vào scenario tự động. Danh sách/record hiện hành tại [TEST_MATRIX](../testing/TEST_MATRIX.md).
+[Ma trận kiểm thử](../testing/TEST_MATRIX.md) liệt kê mã demo và mã kỹ thuật. Script nhận mã kỹ thuật, ví dụ `-Case T10` chạy demo T08. Muốn chạy demo T10 (Primary dừng), chọn T10 trên Dashboard hoặc truyền `-Case T16` cho script.
+
+Tab Local tự động có đúng 10 mã bên dưới, cùng danh sách với tab LAN. Năm ca tay T01/T02/T03/T04/T05 được hướng dẫn riêng trong [MANUAL_DEMO_TESTS](../testing/MANUAL_DEMO_TESTS.md), dùng chế độ Bán vé thủ công của tab LAN và các quầy; không chèn giao dịch tay vào scenario tự động. Danh sách/record hiện hành tại [TEST_MATRIX](../testing/TEST_MATRIX.md).
 
 ### Mười ca Dashboard và điều kiện quan trọng
 
-- **T07:** cùng owner, RequestId, hash, payload; hai kết nối; một event/result.
-- **T08:** cùng RequestId đổi nội dung hoặc owner đều phải REQUEST_CONFLICT.
-- **T10:** preflight đã qua, local commit xong mới chặn APPEND tới cả hai backup; retry cũng bị chặn; không FINAL/Stable và không Apply lệnh sau.
-- **T11:** backup S1 đã commit nhưng ACK bị mất, APPEND tới S2 bị chặn để chưa có receipt thay thế; sau gỡ lỗi không Apply trùng.
-- **T16:** crash Primary ở hook trước gửi FINAL, sau khi đã có durable receipt; phục hồi rồi GET_RESULT cùng identity.
-- **T17:** Worker dùng FileClientPendingStore của SDK, ghi pending trước gửi; crash trước response, mở lại và dùng ClientCommandExecutor để resolve.
-- **T18:** S2 còn sống/BackupReady nhưng thiếu event; S1 có event đã FINAL. Chỉ crash S3; promotion phải replay từ S1 vào candidate S2.
-- **T20:** crash backup, writer + backup còn lại vẫn FINAL; node quay lại phải qua Rejoin.
-- **T22:** mất heartbeat nhưng process primary cũ vẫn sống; kiểm tra đúng lý do thiếu fence, không chỉ một lỗi bất kỳ.
-- **T29:** giữ in-flight mutation giữa LocalApplied/Stable; GET_SEATS phải chờ hoặc không trả projection chưa Stable.
+- **T06:** cùng owner, RequestId, hash, payload; hai kết nối; một event/result.
+- **T07:** cùng RequestId đổi nội dung hoặc owner đều phải REQUEST_CONFLICT.
+- **T08:** preflight đã qua, local commit xong mới chặn APPEND tới cả hai backup; retry cũng bị chặn; không FINAL/Stable và không Apply lệnh sau.
+- **T09:** backup S1 đã commit nhưng ACK bị mất, APPEND tới S2 bị chặn để chưa có receipt thay thế; sau gỡ lỗi không Apply trùng.
+- **T10:** crash Primary ở hook trước gửi FINAL, sau khi đã có durable receipt; phục hồi rồi GET_RESULT cùng identity.
+- **T11:** Worker dùng FileClientPendingStore của SDK, ghi pending trước gửi; crash trước response, mở lại và dùng ClientCommandExecutor để resolve.
+- **T12:** S2 còn sống/BackupReady nhưng thiếu event; S1 có event đã FINAL. Chỉ crash S3; promotion phải replay từ S1 vào candidate S2.
+- **T13:** crash backup, writer + backup còn lại vẫn FINAL; node quay lại phải qua Rejoin.
+- **T14:** mất heartbeat nhưng process primary cũ vẫn sống; kiểm tra đúng lý do thiếu fence, không chỉ một lỗi bất kỳ.
+- **T15:** giữ in-flight mutation giữa LocalApplied/Stable; GET_SEATS phải chờ hoặc không trả projection chưa Stable.
 
 GUID của SQL và wire có thể dùng dạng D/N khác nhau. Bộ đối chiếu giải mã BusinessResult thành kiểu dữ liệu và so sánh đầy đủ code/trip/seat/reservation/ticket; không thay đổi bytes SQL hay giao thức.
 
@@ -78,9 +80,9 @@ Thẻ server mất kết nối giữ số liệu cũ với thời điểm nhận
 .\scripts\test-demo-local.ps1 -Regressions -ApprovePrimary -NoBuild
 ```
 
-Bộ hồi quy dùng profile mới và kiểm tra Pause 65 giây ở T29, timeout sớm ở T10, crash giữa lượt Rejoin thứ hai sau khi lượt đầu hoàn tất, và hủy recovery đang chờ. Thời gian Pause không làm đổi RequestId: timeout được lưu UNKNOWN rồi tra kết quả gốc sau khi Stable.
+Bộ hồi quy dùng profile mới và kiểm tra Pause 65 giây ở T15, timeout sớm ở T08, crash giữa lượt Rejoin thứ hai sau khi lượt đầu hoàn tất, và hủy recovery đang chờ. Thời gian Pause không làm đổi RequestId: timeout được lưu UNKNOWN rồi tra kết quả gốc sau khi Stable.
 
-T29 chụp snapshot được công bố trước khi gửi lệnh, so đủ 10 ghế/owner/reservation/version cùng dataset/epoch/index, và xác nhận correlation của GET_SEATS đã tới Host trước khi chấp nhận timeout. Sau Stable, snapshot phải khớp chính xác kết quả HOLD.
+T15 chụp snapshot được công bố trước khi gửi lệnh, so đủ 10 ghế/owner/reservation/version cùng dataset/epoch/index, và xác nhận correlation của GET_SEATS đã tới Host trước khi chấp nhận timeout. Sau Stable, snapshot phải khớp chính xác kết quả HOLD.
 
 `recovery/completed/` lưu các tiểu bước đã hoàn tất. Nút Tiếp tục phục hồi chạy đúng request trong pending.json trước, rồi bỏ qua các tiểu bước đã xong; không refreeze lượt cũ, không đổi RunId hoặc bytes checkpoint. Request bị sửa hash sẽ bị từ chối.
 

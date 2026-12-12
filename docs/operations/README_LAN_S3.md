@@ -137,7 +137,7 @@ $env:DE6_CLIENT_RUNTIME_ROOT = Join-Path $clientCase 'runtime'
 
 Không đổi `dataDirectory` trong cN.json tùy ý; dùng biến runtime root để đặt nơi lưu pending. C2 dùng ClientId 2/B, C3 dùng ClientId 3/C. Máy thứ tư chỉ chạy C2 nhận gói **Xuất gói client C2 cho máy thứ tư** và chạy `Run.cmd`; không cần SQL/Agent. Tránh dùng lẫn quầy/ca và tài khoản cũ.
 
-**Chọn một mục đích cho mỗi ca:** nếu demo bán vé bằng tay, Bootstrap xong thì thao tác các quầy và không chạy tiếp các bước fault tự động trong ca đó. Nếu chạy T07/T08/... tự động, không phát sinh thêm giao dịch tay. Oracle của các ca tự động yêu cầu lịch sử cụ thể; giao dịch ngoài kịch bản có thể làm ca FAIL.
+**Chọn một mục đích cho mỗi ca:** nếu demo bán vé bằng tay, Bootstrap xong thì thao tác các quầy và không chạy tiếp các bước fault tự động trong ca đó. Nếu chạy T06/T07/... tự động, không phát sinh thêm giao dịch tay. Oracle của các ca tự động yêu cầu lịch sử cụ thể; giao dịch ngoài kịch bản có thể làm ca FAIL.
 
 ## 7. Bảng mốc để cả nhóm xác nhận
 
@@ -184,6 +184,6 @@ Khắc phục bằng thư mục bundle mới nguyên vẹn, giữ gói node và 
 
 Ghi bản phát hành/ZIP SHA256/commit, session/case/DatasetId, IP, thời gian và vai trò từng máy. Thu report của controller, manifest hai bên, `lan-observations.jsonl` và log Host/Agent/SQL của cả ba node trong gói/cases tương ứng. Giữ RequestId/RunId/checkpoint khi lỗi; lọc bí mật trước khi chia sẻ báo cáo.
 
-Bộ demo chính thức gồm 10 ca Dashboard T07/T08/T10/T11/T16/T17/T18/T20/T22/T29 và 5 ca tay T01/T02/T03/T04/T09 tại [TEST_MATRIX](../testing/TEST_MATRIX.md). Năm ca tay theo [hướng dẫn](../testing/MANUAL_DEMO_TESTS.md), không tự báo PASS. Unit/SQL/TLS/expiry vẫn là hồi quy kỹ thuật; loopback không thay record ba laptop. Sau FINAL, ca chờ các replica hội tụ để đối chiếu; T11 có bước bắt kịp S2 tường minh, audit cuối chỉ đọc. FINAL vẫn chỉ cần Primary và ít nhất một Backup lưu bền.
+Bộ demo chính thức gồm 10 ca Dashboard T06/T07/T08/T09/T10/T11/T12/T13/T14/T15 và 5 ca tay T01/T02/T03/T04/T05 tại [TEST_MATRIX](../testing/TEST_MATRIX.md). Năm ca tay theo [hướng dẫn](../testing/MANUAL_DEMO_TESTS.md), không tự báo PASS. Unit/SQL/TLS/expiry vẫn là hồi quy kỹ thuật; loopback không thay record ba laptop. Sau FINAL, ca chờ các replica hội tụ để đối chiếu; T09 có bước bắt kịp S2 tường minh, audit cuối chỉ đọc. FINAL vẫn chỉ cần Primary và ít nhất một Backup lưu bền.
 
 Tài liệu này quy định cách chạy để giảm lỗi triển khai, không tuyên bố mọi ca LAN đã nghiệm thu. Xem thêm [hardening và đổi ca](HARDENING_AND_CASE_SWITCH.md), [phục hồi V13](RECOVERY_V13.md), [ma trận kiểm thử](../testing/TEST_MATRIX.md).

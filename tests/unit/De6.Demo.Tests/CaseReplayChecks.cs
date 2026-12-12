@@ -26,6 +26,20 @@ internal static class CaseReplayChecks
         var replies = Event("concurrent-replies", new[] { new { status = "UNKNOWN" }, new { status = "UNKNOWN" } });
         var lookup = Event("final-result", new { status = "FINAL", result = new { code = "OK_HELD", reservationId = Guid.NewGuid().ToString("N") } });
         Check(DemoScenario.CaseIds.SequenceEqual(new[] { "T07","T08","T10","T11","T16","T17","T18","T20","T22","T29" }));
+        string[] technical = ["T01","T02","T03","T04","T09","T07","T08","T10","T11","T16","T17","T18","T20","T22","T29"];
+        Check(DemoCase.All.Select(c => c.TechnicalId).SequenceEqual(technical));
+        for (int i = 0; i < technical.Length; i++)
+        {
+            var item = DemoCase.FromTechnicalId(technical[i]);
+            Check(item.DisplayId == $"T{i+1:00}" && item.Manual == (i < 5));
+            Check(item.ToString().StartsWith($"{item.DisplayId} · "));
+            if (!item.Manual)
+            {
+                Check(DemoCase.Automated[i-5].TechnicalId == technical[i]);
+                var replay = CaseReplay.Parse([Report("READY", technical[i])]);
+                Check(replay.DisplayId == item.DisplayId && replay.CaseId == technical[i]);
+            }
+        }
         foreach (var id in DemoScenario.CaseIds)
         {
             var partial = CaseReplay.Parse([Report("RUNNING", id)]);
@@ -72,6 +86,7 @@ internal static class CaseReplayChecks
             var list = CaseRecording.Find(chosen, CaseReplay.Read(chosen));
             Check(list.Length == 2 && list[0].Path == chosen && list[1].Path == recent);
             Check(list[0].Read().Run == run && list[1].Read().CaseId == "T18");
+            Check(list[0].Read().DisplayId == "T06" && list[1].Read().DisplayId == "T12");
             File.WriteAllText(recent, start + "\n");
             Reject(() => list[1].Read());
             string standalone = Path.Combine(temp, "observations.jsonl");
