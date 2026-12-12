@@ -11,6 +11,17 @@ internal static class Program
         if (!File.Exists(Path.Combine(repo, "DoAnHTPT_Nhom9_2026.sln"))) { MessageBox.Show("Mở dashboard bằng scripts/start-dashboard.ps1 hoặc truyền --repository <repo>."); return; }
         int profileIndex=Array.IndexOf(args,"--lan-profile");
         string? lanProfile=profileIndex>=0 && profileIndex+1<args.Length ? args[profileIndex+1] : null;
+        int replay = Array.IndexOf(args, "--lan-replay");
+        if (replay >= 0)
+        {
+            if (replay + 1 >= args.Length || profileIndex >= 0 || args.Any(a => a.EndsWith("ui-smoke", StringComparison.Ordinal)))
+            {
+                MessageBox.Show("Chọn riêng --lan-replay và đường dẫn observations.jsonl để xem lại.");
+                return;
+            }
+            Application.Run(new DashboardForm(repo, recording: args[replay + 1]));
+            return;
+        }
         var form = new DashboardForm(repo,lanProfile,args.Contains("--lan"));
         int lanSmoke = Array.IndexOf(args, "--lan-ui-smoke");
         if (lanSmoke >= 0)

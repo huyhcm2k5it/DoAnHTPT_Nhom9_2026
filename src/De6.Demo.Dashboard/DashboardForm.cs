@@ -37,7 +37,7 @@ public sealed class DashboardForm : Form
     private CancellationTokenSource? operation;
     private Task runningAction = Task.CompletedTask;
     private Task? stoppingTask;
-    public DashboardForm(string repo, string? lanProfile = null, bool openLan = false)
+    public DashboardForm(string repo, string? lanProfile = null, bool openLan = false, string? recording = null)
     {
         repository = repo; Text = "DE6 · Theo dõi cụm & kiểm thử"; Size = new(1320, 760); MinimumSize = new(1100, 680); StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(241, 245, 250); Font = new("Segoe UI", 10); ForeColor = Ink;
@@ -65,8 +65,9 @@ public sealed class DashboardForm : Form
         steps.EnableHeadersVisualStyles = false; steps.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(230, 237, 247); steps.ColumnHeadersDefaultCellStyle.ForeColor = Ink;
         layout.Controls.Add(header); layout.Controls.Add(info); layout.Controls.Add(nodes); layout.Controls.Add(controls); layout.Controls.Add(state); layout.Controls.Add(steps); layout.Controls.Add(timeline);
         var tabs = new TabControl { Dock = DockStyle.Fill }; var localPage = new TabPage("Local · một máy"); localPage.Controls.Add(layout); var lanPage = new TabPage("LAN · ba máy"); lan = new LanDashboardControl(repo); lanPage.Controls.Add(lan); tabs.TabPages.Add(localPage); tabs.TabPages.Add(lanPage); Controls.Add(tabs);
-        if(openLan || lanProfile is not null) tabs.SelectedTab=lanPage;
-        if(lanProfile is not null) Shown += async (_,_) => await lan.ConnectFromLauncher(lanProfile);
+        if(openLan || lanProfile is not null || recording != null) tabs.SelectedTab=lanPage;
+        if (recording != null) Shown += async (_,_) => await lan.OpenRecording(recording);
+        else if(lanProfile is not null) Shown += async (_,_) => await lan.ConnectFromLauncher(lanProfile);
         var area=Screen.FromControl(this).WorkingArea;Size=new(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
         foreach(var button in new[]{prepare,next,stop,report,accounts,resume}) Visuals.Style(button,button==prepare || button==next,button==stop);
         var menu = new ContextMenuStrip(); foreach (int id in new[] { 1, 2, 3 }) { int selected = id; menu.Items.Add("Mở quầy C" + id, null, async (_, _) => await Do(async () => await environment!.OpenClient(selected, operation?.Token ?? default))); }

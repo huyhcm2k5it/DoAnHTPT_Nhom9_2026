@@ -20,6 +20,9 @@ internal sealed class CasePanel : UserControl
     private bool reading;
     private long lastSize = -1;
     private string source = "";
+    internal event Action<SqlCopy[], string>? SamplesChanged;
+
+    internal void StopPlayback() => playback.Stop();
 
     internal CasePanel()
     {
@@ -262,6 +265,7 @@ internal sealed class CasePanel : UserControl
 
     private void ShowSql(CaseFrame f, SqlCopy[] copies)
     {
+        SamplesChanged?.Invoke(copies.Length == 0 ? f.Seed : copies, copies.Length == 0 ? "Ảnh ban đầu" : f.SqlStage);
         sql.Rows.Clear();
         void Row(string label, SqlCopy[] sample, Func<SqlCopy, string> value)
         {

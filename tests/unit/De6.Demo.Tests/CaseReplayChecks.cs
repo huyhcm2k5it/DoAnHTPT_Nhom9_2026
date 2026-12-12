@@ -53,6 +53,32 @@ internal static class CaseReplayChecks
             Check(CaseReplay.Read(path, run).Sends.Length == 1);
         }
         finally { File.Delete(path); }
+        string temp = Directory.CreateTempSubdirectory("de6-recordings-").FullName;
+        try
+        {
+            string Save(string profile, string key, Guid id, DateTime when)
+            {
+                string folder = Directory.CreateDirectory(Path.Combine(temp, "cases", profile, key, id.ToString("N"))).FullName;
+                string file = Path.Combine(folder, "observations.jsonl");
+                File.WriteAllText(file, Report("READY", key).Replace(run.ToString(), id.ToString()) + "\n");
+                File.SetLastWriteTimeUtc(file, when);
+                return file;
+            }
+            var now = DateTime.UtcNow;
+            string chosen = Save("p1", "T07", run, now.AddHours(-2));
+            Save("p2", "T07", Guid.NewGuid(), now);
+            Save("p3", "T18", Guid.NewGuid(), now.AddHours(-1));
+            string recent = Save("p4", "T18", Guid.NewGuid(), now);
+            var list = CaseRecording.Find(chosen, CaseReplay.Read(chosen));
+            Check(list.Length == 2 && list[0].Path == chosen && list[1].Path == recent);
+            Check(list[0].Read().Run == run && list[1].Read().CaseId == "T18");
+            File.WriteAllText(recent, start + "\n");
+            Reject(() => list[1].Read());
+            string standalone = Path.Combine(temp, "observations.jsonl");
+            File.WriteAllText(standalone, start + "\n");
+            Check(CaseRecording.Find(standalone, CaseReplay.Read(standalone)).Length == 1);
+        }
+        finally { Directory.Delete(temp, true); }
         return count;
     }
 }
