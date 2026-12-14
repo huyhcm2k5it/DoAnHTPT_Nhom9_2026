@@ -10,6 +10,7 @@ public sealed class DashboardForm : Form
     private static readonly Color Navy = Color.FromArgb(17, 31, 57), Ink = Color.FromArgb(30, 44, 66), Muted = Color.FromArgb(95, 111, 134), Blue = Color.FromArgb(37, 99, 235);
     private readonly string repository;
     private readonly LanDashboardControl lan;
+    private readonly HostTools hostTools = new();
     private readonly string evidenceRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Phân tán", "LocalDemo");
     private readonly ComboBox cases = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 250 };
     private readonly Button prepare = new ActionButton() { Text = "Chuẩn bị ca mới", Width = 145 }, next = new ActionButton() { Text = "Chạy bước kế tiếp", Width = 190 }, stop = new ActionButton() { Text = "Dừng cụm", Width = 110 }, report = new ActionButton() { Text = "Xem báo cáo", Width = 120 }, accounts = new ActionButton() { Text = "Tài khoản demo", Width = 130 }, resume = new ActionButton() { Text = "Tiếp tục phục hồi", Width = 150 };
@@ -47,7 +48,14 @@ public sealed class DashboardForm : Form
         var header = new Panel { Dock = DockStyle.Fill, BackColor = Navy, Padding = new Padding(18) };
         header.Controls.Add(new Label { Text = "DE6  /  GIÁM SÁT & KIỂM THỬ", ForeColor = Color.White, Font = new Font("Segoe UI", 21, FontStyle.Bold), AutoSize = true, Location = new(18, 10) });
         header.Controls.Add(new Label { Text = "LOCAL   ·   T06–T15   ·   3 server trên một máy   ·   TCP/TLS và SQL thật", ForeColor = Color.FromArgb(173, 197, 231), AutoSize = true, Location = new(21, 55) });
-        var info = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(2, 18, 0, 0) }; info.Controls.Add(profile);
+        var info = new Panel { Dock = DockStyle.Fill, Padding = new(0, 5, 0, 0) };
+        profile.AutoSize = false; profile.AutoEllipsis = true; profile.Dock = DockStyle.Fill; profile.TextAlign = ContentAlignment.MiddleLeft;
+        info.Controls.Add(profile); info.Controls.Add(hostTools);
+        hostTools.Requested += async () => await Do(async () =>
+        {
+            if (scenario is { CanRunT10Handover: true } current && hostTools.Confirm(current.Environment, false))
+                await current.RunT10Handover(true);
+        });
         var nodes = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3 };
         foreach (var c in cards) { nodes.ColumnStyles.Add(new(SizeType.Percent, 33.333f)); nodes.Controls.Add(c); }
         var controls = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 12, 0, 0), WrapContents = false, AutoScroll = true };
@@ -120,6 +128,7 @@ public sealed class DashboardForm : Form
     }
     private async Task Stop()
     {
+        hostTools.CloseViewer();
         if (scenario is not null) { await scenario.DisposeAsync(); Log("Đã lưu bằng chứng và gỡ các hook còn truy cập được."); }
         if (environment is not null) { await environment.Stop(); scenario?.MarkCleanup("STOPPED_VERIFIED"); Log("Đã dừng các tiến trình thuộc profile; dữ liệu SQL được giữ."); }
         foreach (var c in cards) c.Clear();
@@ -179,6 +188,7 @@ public sealed class DashboardForm : Form
     }
     private void Buttons()
     {
+        hostTools.UpdateCase(stopping ? null : environment, !busy && scenario?.CanRunT10Handover == true);
         prepare.Enabled = cases.Enabled = !busy && !stopping; next.Enabled = !busy && !stopping && scenario is not null && scenario.NextStep < scenario.Steps.Count && scenario.Verdict == "READY";
         stop.Enabled = !stopping && (busy || environment?.IsRunning == true); stop.Text = busy ? "Hủy & dừng" : "Dừng cụm"; report.Enabled = scenario is not null; accounts.Enabled = !stopping && environment is not null;
         resume.Enabled = !busy && !stopping && environment?.IsRunning == true && scenario?.CanResumeRecovery == true;

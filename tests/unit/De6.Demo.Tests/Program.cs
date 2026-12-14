@@ -63,6 +63,7 @@ var durableReply = DemoJson.Element(new { status = "FINAL", result = Result(rese
 DemoEvidence.RequireDuplicateReplies([durableReply, DemoJson.Element(new { status = "UNKNOWN" })], durableReply); checks++;
 try { DemoEvidence.RequireDuplicateReplies([DemoJson.Element(new { status = "FINAL", result = Result(Guid.NewGuid().ToString()) })], durableReply); throw new Exception("Mismatch escaped"); } catch (DemoAssertionException) { checks++; }
 checks += CaseReplayChecks.Run();
+checks += await HandoverChecks.Run();
 checks += BenchmarkChecks.Run();
 checks += await HardeningChecks.Run();
 checks += await RegressionChecks.Run();

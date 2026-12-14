@@ -12,7 +12,18 @@
 
 ## Mỗi buổi học hoặc sau khi IP thay đổi
 
-**Cách dễ nhất:** bấm đúp `Run-S1.cmd`, `Run-S2.cmd` hoặc `Run-S3.cmd` ở thư mục repository, đúng vai của laptop. Lần đầu nhập đường dẫn gói/controller; lần sau nhấn Enter dùng lại. Nhập cùng bảng ba IP trên cả ba máy, nhấn Enter nếu giá trị gợi ý vẫn đúng. Script hiển thị IPv4 hiện tại của máy để đối chiếu. S3 mở Dashboard và Agent, S1/S2 mở Agent.
+Bấm đúp file của máy mình ở thư mục repository. Dùng **Chọn thư mục** để chọn gói đã giải nén. Có thể dán đường dẫn vào ô đầu tiên.
+
+| Máy | File | Thư mục chọn | Kết quả |
+| --- | --- | --- | --- |
+| S1 | `Run-S1.cmd` | Gói `S1` | Mở Agent S1 |
+| S2 | `Run-S2.cmd` | Gói `S2` | Mở Agent S2 |
+| S3 | `Run-S3.cmd` | Thư mục phiên chứa cả `controller` và `S3`, hoặc chọn `controller` | Mở Dashboard và Agent S3 |
+
+1. Lần đầu trên S3, nếu chưa có gói, chọn **Tạo phiên LAN mới**. Dashboard sẽ mở để tạo bộ. Gửi từng máy đúng gói của nó và gửi mật khẩu bàn giao riêng. Giữ `controller` tại S3. Đóng Dashboard tạo gói rồi chạy lại `Run-S3.cmd`.
+2. Kiểm tra ba ô IPv4, nhập cùng một bảng trên ba máy. Khi chỉ có một IPv4 LAN khả dụng, chương trình gợi ý địa chỉ đó cho máy hiện tại. Nếu có nhiều card mạng, đối chiếu địa chỉ Wi-Fi hoặc Ethernet đang dùng với các bạn.
+3. Bấm **Mở Agent** hoặc **Mở Dashboard và Agent**. Giữ cửa sổ terminal đang chạy. Lần sau ứng dụng nhớ đường dẫn gói. Có thể dùng `scripts/run-lan-easy.ps1 -NodeId 1 -Console` để nhập bằng terminal.
+4. Gói cũ vẫn trỏ về bản phát hành đã tạo ra nó. Để dùng tính năng mới, cả nhóm phải có cùng commit đã chia sẻ, sau đó S3 tạo phiên mới từ commit đó. Đổi IP trong cùng phiên không cần tạo chứng chỉ lại.
 
 Các lệnh PowerShell dưới đây là cách tương đương nếu nhóm muốn chạy bằng terminal.
 
@@ -66,7 +77,7 @@ Mỗi thẻ server phân biệt Agent với Host bán vé. ONLINE nghĩa là v�
 
 Để demo nghiệp vụ bằng tay: Kết nối → Bán vé thủ công → Mở bán vé và xác nhận bootstrap → Tài khoản quầy → Mở quầy bán vé. Menu C1/S1, C2/S2, C3/S3 mở cửa sổ trên đúng laptop thông qua Agent. Nhập tài khoản quầy tương ứng A/B/C; dùng mật khẩu của phiên đang chọn. Agent phải chạy dưới tài khoản Windows đang đăng nhập tương tác để cửa sổ quầy hiện ra. Không dùng Windows Service cho Agent trong buổi demo.
 
-Chế độ thủ công không tự báo PASS và không chạy ca tiêm lỗi. Xác nhận mua là mô phỏng, không chuyển tiền. Để kiểm thử có bằng chứng, chọn một ca Txx và Chuẩn bị ca; dữ liệu ca trước được giữ lại. Dừng ca đóng Host/quầy do ca sở hữu, giữ Agent và SQL. Không đổi IP khi đang có giao dịch chưa xác định hoặc ca phục hồi dở.
+Chế độ thủ công không tự báo PASS. Khi thu bằng chứng T01–T05, giữ nguyên cả ba Host. Dùng ca bán vé riêng nếu muốn thử ngắt S3. Xác nhận mua là mô phỏng, không chuyển tiền. Để kiểm thử có bằng chứng, chọn một ca Txx và Chuẩn bị ca; dữ liệu ca trước được giữ lại. Dừng ca đóng Host/quầy do ca sở hữu, giữ Agent và SQL. Không đổi IP khi đang có giao dịch chưa xác định hoặc ca phục hồi dở.
 Biên bản mới: [kiểm thử giao diện, Dashboard và bán vé ngày 10/12](../testing/LAN_UI_REVIEW_20261210.md).
 
 ## Máy thứ tư chỉ chạy client C4 / D
@@ -79,3 +90,12 @@ Phiên LAN mới tạo tài khoản A/B/C/D; cụm vẫn chỉ S1/S2/S3. Khi ca 
 - **Thao tác tay:** T01, T02, T03, T04, T05. Chọn Bán vé thủ công, mở bán rồi thao tác quầy theo [hướng dẫn năm ca](../testing/MANUAL_DEMO_TESTS.md); người chạy/reviewer ghi record.
 
 Danh sách, điều kiện đạt và phân công dùng chung tại [TEST_MATRIX](../testing/TEST_MATRIX.md). Không trộn giao dịch tay vào ca tự động. Unit/SQL/TLS/expiry và tab Hiệu năng là công cụ kiểm chứng bổ trợ, không thêm ca vào bộ 15 ca demo.
+
+## Ngắt S3 và tự phục hồi
+
+Chỉ dùng trong cụm demo do Dashboard tạo, khi cả ba Agent còn kết nối. **Log 3 Host** mở ba cột log của các tiến trình hiện tại, kèm PID và trạng thái do Agent xác nhận. Sau khi đổi PID, xem log cũ tại `cases/<ProfileId>/agent-s<N>/host-*.out.log` và `*.err.log` trong thư mục gói trên từng máy.
+
+- **T10 trên Dashboard** (mã kỹ thuật T16). Chuẩn bị ca, xác nhận bootstrap rồi chạy bước giữ phản hồi FINAL. Khi bước 3 sẵn sàng, bấm **Ngắt S3 và tự phục hồi** trước khi yêu cầu hết thời gian chờ. Dashboard dùng lệnh HOLD của chính kịch bản. Sau khi xác nhận, Dashboard dừng S3, kiểm tra bằng chứng, chờ Bully đề cử S2, đối soát trước khi cấp quyền, tra lại cùng RequestId, cho S3 tham gia lại rồi chạy đối chiếu cuối ca. Vẫn có thể dùng nút chạy từng bước như trước.
+- **Bán vé thủ công**. Tạo phiên bán vé riêng, mở bán, mở quầy và giữ ghế. Bấm **Ngắt S3 và tự phục hồi** khi muốn gây sự cố. Xác nhận một lần cho chuỗi thao tác của ca này. Theo dõi S2 thành Primary, S1 và S3 thành Backup. Hạn giữ ghế vẫn tiếp tục. Nếu đã thấy đồng hồ trước khi ngắt, đó là thử chuyển quyền sau HOLD. Ca này không được ghi là T10 PASS.
+
+Nút chỉ ngắt tiến trình Host S3, giữ Agent, Dashboard và SQL. Mỗi ca bán vé hỗ trợ một lần chuyển từ S3 sang S2. Không tự chuyển quyền khi mất mạng, tắt laptop hoặc tự tắt Host ngoài quy trình. Nếu không xác minh được ca, PID, biên nhận dừng, ứng viên hoặc đối soát thì dừng tại bước lỗi. Nếu có thể tiếp tục, dùng **Tiếp tục phục hồi** trên Dashboard đang chạy, giữ nguyên yêu cầu và checkpoint. Không cấp quyền lần nữa bằng tay hoặc sửa log để bỏ qua kiểm tra.

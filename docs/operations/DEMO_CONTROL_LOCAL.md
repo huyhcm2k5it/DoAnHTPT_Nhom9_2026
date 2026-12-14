@@ -18,6 +18,8 @@ Từ thư mục repository:
 4. T10/T12 dừng tại bước cấp Primary mới để người vận hành xác nhận. T14 phải từ chối khi không có fence.
 5. **Xem báo cáo** mở HTML; **Dừng cụm** giữ dữ liệu SQL và dừng các tiến trình của profile. Đóng dashboard cũng thực hiện dọn tiến trình.
 
+Trong T10, sau khi chạy xong bước giữ FINAL, có thể chọn **Ngắt S3 và tự phục hồi** rồi xác nhận cho lần chạy này. Dashboard thực hiện các bước còn lại bằng đúng kịch bản T10, gồm đối soát trước khi chuyển quyền, tra lại kết quả, Rejoin và kiểm tra cuối ca. Chọn **Log 3 Host** để theo dõi PID và log của từng tiến trình. Bấm nút chạy từng bước nếu muốn xác nhận riêng tại bước cấp Primary.
+
 Trên thẻ server, **Mở quầy** mở menu client A/B/C. Lấy thông tin đăng nhập của riêng profile tại **Tài khoản demo**. Không dùng tài khoản/chứng thư LAN cho bộ local.
 
 ## Cổng và dữ liệu

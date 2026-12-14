@@ -11,11 +11,13 @@ public sealed class DemoProcess : IDisposable
     private readonly Process process;
     private readonly SemaphoreSlim stopGate = new(1, 1);
     private readonly StreamWriter stdout, stderr;
+    internal string LogPrefix { get; }
     public DemoProcessRecord Record { get; }
     public bool Alive => !process.HasExited;
     public int? ExitCode => process.HasExited ? process.ExitCode : null;
     public DemoProcess(string executable, IEnumerable<string> arguments, string workingDirectory, string logPrefix, Dictionary<string, string>? environment = null, bool visible = false)
     {
+        LogPrefix = logPrefix;
         Directory.CreateDirectory(Path.GetDirectoryName(logPrefix)!);
         var info = new ProcessStartInfo(executable)
         {

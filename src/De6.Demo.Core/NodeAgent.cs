@@ -175,6 +175,9 @@ public sealed class NodeAgent
                 if(client is not null) await client.Stop();
                 goto case "CRASH_HOST";
             case "CRASH_HOST":
+                if (p.TryGetProperty("expectedHost", out var expectedHost) &&
+                    (host?.Alive != true || host.Record != expectedHost.Deserialize<DemoProcessRecord>(DemoJson.Options)))
+                    throw new InvalidOperationException("Host changed since preflight; refusing to stop.");
                 if (host is not null) await host.Stop();
                 if (worker?.Alive != true) UnlockArtifacts();
                 return DemoJson.Element(new { status = "OK", nodeId, caseProfileId = activeProfile.ProfileId, activeProfile.DatasetId, observedUtc = DateTimeOffset.UtcNow, fenced = host?.Alive != true, process = host?.Record });
@@ -235,17 +238,19 @@ public sealed class NodeAgent
             case "STOP_WORKER": if (worker is not null) await worker.Stop(); if (host?.Alive != true) UnlockArtifacts(); return DemoJson.Element(new { status = "OK" });
             case "SQL": return await ReadSql(token);
             case "LOG":
-                var dir = Path.Combine(activeProfile.Root, $"agent-s{nodeId}");
-                var files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.log").OrderByDescending(File.GetLastWriteTimeUtc).Take(2).ToArray() : [];
+                string[] files = host is null ? [] : [host.LogPrefix + ".out.log", host.LogPrefix + ".err.log"];
                 return DemoJson.Element(new
                 {
-                    status = "OK",
-                    logs = files.Select(f =>
-                {
-                    using var stream = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                    using var reader = new StreamReader(stream);
-                    return new { name = Path.GetFileName(f), lines = reader.ReadToEnd().Split('\n').TakeLast(100).ToArray() };
-                }).ToArray()
+                    status = "OK", nodeId, pid = host?.Record.Pid, hostAlive = host?.Alive == true,
+                    logs = files.Where(File.Exists).Select(file =>
+                    {
+                        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                        long start = Math.Max(0, stream.Length - 16 * 1024);
+                        stream.Position = start;
+                        using var reader = new StreamReader(stream);
+                        if (start > 0) reader.ReadLine();
+                        return new { name = Path.GetFileName(file), lines = reader.ReadToEnd().Split('\n').TakeLast(100).ToArray() };
+                    }).ToArray()
                 });
             case "SHUTDOWN": if (profile.Mode == "LAN_NODE") throw new InvalidOperationException("Stop this agent from its own terminal."); _ = Task.Run(async () => { await Task.Delay(300); stop.Cancel(); }); return DemoJson.Element(new { status = "OK" });
             default: throw new InvalidDataException("Unsupported agent command.");

@@ -10,6 +10,8 @@ public sealed class LanDashboardControl : UserControl
 {
     private readonly string repository;
     private readonly BenchmarkPanel benchmarkPanel = new();
+    private readonly HostTools hostTools = new();
+    private DemoS3Handover? manualHandover;
     private readonly CasePanel replay = new() { Visible = false, Margin = Padding.Empty };
     private readonly Button archive = new ActionButton { Text = "Xem lại ca", AutoSize = true };
     private readonly Action<DemoScenario?> showFlow;
@@ -41,7 +43,7 @@ public sealed class LanDashboardControl : UserControl
     {
         repository = repo; Dock = DockStyle.Fill; Font = new("Segoe UI", 10); Padding = new(16);
         BackColor=Visuals.Surface;
-        foreach(int h in new[]{66,50,50,34,150,94}) layout.RowStyles.Add(new(SizeType.Absolute,h));
+        foreach(int h in new[]{66,50,50,42,150,94}) layout.RowStyles.Add(new(SizeType.Absolute,h));
         layout.RowStyles.Add(new(SizeType.Percent,100));
         var title = new Label { Text="ĐIỀU PHỐI DEMO  /  CỤM BA SERVER", Dock=DockStyle.Fill, BackColor=Visuals.Navy, ForeColor=Color.White, Font=new("Segoe UI",19,FontStyle.Bold), Padding=new(16,14,0,0), Margin=new(0,0,10,6) };
         var addresses=new FlowLayoutPanel { Dock=DockStyle.Fill,Margin=Padding.Empty,AutoScroll=true,WrapContents=false,Padding=new(0,4,0,0) };
@@ -114,7 +116,11 @@ public sealed class LanDashboardControl : UserControl
             }
             replay.Follow(enabled ? current : null);
         };
-        layout.Controls.Add(title,0,0);layout.Controls.Add(addresses,0,1);layout.Controls.Add(connection,0,2);layout.Controls.Add(status,0,3);layout.Controls.Add(cardRow,0,4);layout.Controls.Add(actions,0,5);layout.Controls.Add(content,0,6);var sections = new TabControl { Dock=DockStyle.Fill };
+        var statusRow = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        statusRow.Controls.Add(status);
+        statusRow.Controls.Add(hostTools);
+        hostTools.Requested += async () => await Do(() => Handover(false));
+        layout.Controls.Add(title,0,0);layout.Controls.Add(addresses,0,1);layout.Controls.Add(connection,0,2);layout.Controls.Add(statusRow,0,3);layout.Controls.Add(cardRow,0,4);layout.Controls.Add(actions,0,5);layout.Controls.Add(content,0,6);var sections = new TabControl { Dock=DockStyle.Fill };
         var clusterPage = new TabPage("Cụm & kiểm thử");
         clusterPage.Controls.AddRange([layout, recordings]);
         recordings.BrowseRequested += async () => await OpenRecording();
@@ -163,7 +169,12 @@ public sealed class LanDashboardControl : UserControl
         report.Click += (_, _) => { if (scenario is not null) Process.Start(new ProcessStartInfo(Path.Combine(scenario.Folder, "report.html")) { UseShellExecute = true }); };
         resume.Click += async (_, _) => await Do(async () =>
         {
-            if(manualCase && environment?.HasPendingRecovery==true)
+            if (manualCase && manualHandover?.CanResume == true)
+            {
+                await Handover(true);
+                return;
+            }
+            if(manualCase && !manualReady && environment?.HasPendingRecovery==true)
             {
                 if(MessageBox.Show(this,"Tiếp tục đúng yêu cầu bootstrap đang dở của phiên bán vé này?","Tiếp tục mở bán vé",MessageBoxButtons.YesNo)==DialogResult.Yes) await OpenManual();
                 return;
@@ -299,7 +310,7 @@ public sealed class LanDashboardControl : UserControl
         {
             steps.Rows.Clear();steps.Rows.Add("1","Mở bán vé","Xác nhận bootstrap trên ba server mới; chưa có giao dịch","CHỜ XÁC NHẬN");
             steps.Rows.Add("2","Thao tác ở các quầy","Giữ ghế / xác nhận mua / hủy giữ; giao dịch đi qua TCP/TLS thật","CHƯA MỞ");
-            Log("Đã chuẩn bị phiên bán vé thủ công. Bấm Mở bán vé để xác nhận; không chạy ca gây lỗi.");await Poll();Buttons();return;
+            Log("Bấm Mở bán vé để xác nhận. Chỉ dùng Ngắt S3 và tự phục hồi khi muốn thử sự cố riêng.");await Poll();Buttons();return;
         }
         scenario = new(environment, selected!.TechnicalId);
         var current = scenario;
@@ -318,6 +329,34 @@ public sealed class LanDashboardControl : UserControl
         if (step.RequiresAuthority) approved = MessageBox.Show(this, step.Title + "\n" + step.Expected + "\n\nXác nhận cấp quyền trên bộ demo LAN này?", "LAN authority", MessageBoxButtons.YesNo) == DialogResult.Yes;
         if (approved) await scenario.Advance(true); Render();
     }
+    private async Task Handover(bool resumeTransfer)
+    {
+        if (environment?.IsRunning != true || stopping || benchmarkMode) return;
+        if (manualCase && manualReady)
+        {
+            if (resumeTransfer ? manualHandover?.CanResume != true : manualHandover?.CanStart == false) return;
+            if (!hostTools.Confirm(environment, true, resumeTransfer)) return;
+            manualHandover ??= new(environment, Path.Combine(environment.Profile.Root, "manual-handover"), Log);
+            if (steps.Rows.Count == 2) steps.Rows.Add("3", "Ngắt S3 và phục hồi", "S2 Primary, S1 và S3 Backup", "ĐANG CHẠY");
+            var cell = steps.Rows[2].Cells[3];
+            cell.Value = "ĐANG CHẠY";
+            try
+            {
+                await manualHandover.RunManual(true, operation!.Token);
+                cell.Value = "HOÀN TẤT";
+            }
+            catch
+            {
+                cell.Value = "BLOCKED";
+                throw;
+            }
+        }
+        else if (!resumeTransfer && scenario is { CanRunT10Handover: true } current &&
+            hostTools.Confirm(environment, false))
+            await current.RunT10Handover(true);
+        await Poll();
+    }
+
     private async Task OpenManual()
     {
         if(environment is null) return;
@@ -365,10 +404,11 @@ public sealed class LanDashboardControl : UserControl
     }
     private async Task StopCase()
     {
+        hostTools.CloseViewer();
         if (scenario is not null) await scenario.DisposeAsync();
         if (environment is not null)
         {
-            try { await environment.Stop(); scenario?.MarkCleanup("STOPPED_VERIFIED"); }
+            try { await environment.Stop(); manualHandover = null; scenario?.MarkCleanup("STOPPED_VERIFIED"); }
             catch (Exception e) { scenario?.MarkCleanup("STOP_FAILED: " + e.Message); throw; }
         }
     }
@@ -458,6 +498,8 @@ public sealed class LanDashboardControl : UserControl
     }
     private void Buttons()
     {
+        hostTools.UpdateCase(stopping || benchmarkMode ? null : environment, !busy &&
+            (scenario?.CanRunT10Handover == true || manualCase && manualReady && manualHandover?.CanStart != false));
         archive.Enabled = !busy && !stopping;
         benchmarkPanel.SetAvailable(!busy&&!stopping&&session is not null,
             !busy&&!stopping&&benchmarkReady&&environment?.IsRunning==true,busy&&benchmarkMode);
@@ -470,7 +512,7 @@ public sealed class LanDashboardControl : UserControl
         if (scenario?.NextStep < scenario?.Steps.Count) next.Text = scenario!.Steps[scenario.NextStep].RequiresAuthority ? "Xác nhận cấp quyền" : "2. Chạy bước tiếp";
         stop.Enabled = !stopping && (busy || view is not null); stop.Text = busy ? "Hủy và dừng" : environment?.Profile.Mode=="LAN" ? "Dừng ca LAN" : "Ngắt theo dõi";
         accounts.Enabled = !stopping && view?.Accounts.Count > 0; client.Enabled = !benchmarkMode && !busy && !stopping && environment?.IsRunning == true && (!manualCase || manualReady);
-        report.Enabled = scenario is not null; resume.Enabled = !busy && !stopping && environment?.IsRunning == true && (scenario?.CanResumeRecovery == true || manualCase && environment?.HasPendingRecovery==true);
+        report.Enabled = scenario is not null; resume.Enabled = !busy && !stopping && environment?.IsRunning == true && (scenario?.CanResumeRecovery == true || manualCase && (manualHandover?.CanResume == true || !manualReady && environment.HasPendingRecovery));
     }
     public async Task RunBenchmarkSmoke(string controllerPath, string directory)
     {
