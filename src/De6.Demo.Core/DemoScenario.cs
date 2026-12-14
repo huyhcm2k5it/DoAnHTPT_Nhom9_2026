@@ -39,6 +39,7 @@ public sealed class DemoScenario : IAsyncDisposable
             try
             {
                 Log("RESUME", "Continuing the exact pending request before replaying completed substeps.");
+                if (handover != null && Environment.PendingNeedsAuthority) await handover.VerifyStopped(lifetime.Token);
                 await Environment.ResumePending(lifetime.Token);
                 Verdict = "READY"; Error = null;
             }
@@ -59,6 +60,25 @@ public sealed class DemoScenario : IAsyncDisposable
     private readonly DemoScenarioOptions options;
     private int disposed;
     private readonly DemoRpc rpc;
+    private DemoS3Handover? handover;
+
+    public bool CanRunT10Handover => CaseId == "T16" && NextStep == 2 && Verdict == "READY" &&
+        Environment.IsRunning && !lifetime.IsCancellationRequested;
+
+    // Approval is scoped to this run and this operator-initiated crash. Bootstrap is still separate.
+    public async Task RunT10Handover(bool approved)
+    {
+        if (!approved) throw new UnauthorizedAccessException("Operator approval required for S2 promotion.");
+        if (!CanRunT10Handover) throw new InvalidOperationException("Chỉ chuyển quyền tại bước ngắt S3 của T10.");
+        Evidence("handover-approval", new { RunId, Environment.Profile.DatasetId, utc = DateTimeOffset.UtcNow, candidate = 2 });
+        for (int index = 2; index < 6; index++)
+        {
+            lifetime.Token.ThrowIfCancellationRequested();
+            if (Verdict != "READY" || NextStep != index || Steps.Count != 6 || Steps[index].RequiresAuthority != (index == 3))
+                throw new InvalidOperationException("T10 đã đổi bước. Dừng chuỗi tự động.");
+            await Advance(authorityApproved: index == 3);
+        }
+    }
     public DemoScenario(DemoEnvironment environment, string caseId, DemoScenarioOptions? options = null)
     {
         if (environment.Profile.Mode is not ("LOCAL" or "LAN")) throw new InvalidOperationException("Monitor profiles cannot run fault scenarios.");
@@ -221,7 +241,13 @@ public sealed class DemoScenario : IAsyncDisposable
                     Assert(!mutation.IsCompleted, "Client already received its response.");
                 });
                 Add("Crash Primary S3", "Process S3 đã dừng; không dùng timeout làm fence", async () =>
-                { var r = await Agent(3, "CRASH_HOST"); Evidence("fence", r); Assert(r.GetProperty("fenced").GetBoolean(), "Old writer still alive."); try { await mutation!; throw new DemoAssertionException("Response unexpectedly delivered."); } catch (Exception e) when (e is IOException or OperationCanceledException or System.Net.Sockets.SocketException) { } });
+                {
+                    handover = new(Environment, Folder, message => Log("HOST", message));
+                    var receipt = await handover.Crash(lifetime.Token, () => mutation is { IsCompleted: false });
+                    Evidence("fence", receipt);
+                    try { await mutation!; throw new DemoAssertionException("Response unexpectedly delivered."); }
+                    catch (Exception e) when (e is IOException or OperationCanceledException or System.Net.Sockets.SocketException) { }
+                });
                 PromotionSteps(); break;
             case "T17":
                 Add("Worker lưu pending và gửi HOLD", "Host dừng trước response FINAL; pending đã ghi bền", async () =>
@@ -323,7 +349,8 @@ public sealed class DemoScenario : IAsyncDisposable
             await Candidate(); var fence = await rpc.Agent(3, new { type = "STATUS" }); Assert(!fence.GetProperty("hostAlive").GetBoolean(), "Primary S3 is not fenced.");
             var fencePath = Path.Combine(Folder, "fence.json"); var receipt = DemoJson.Read<JsonElement>(fencePath);
             Assert(receipt.GetProperty("status").GetString() == "OK" && receipt.GetProperty("fenced").GetBoolean() && receipt.GetProperty("process").ValueKind == JsonValueKind.Object, "Missing successful physical process-stop receipt.");
-            string reference = DemoEvidence.FenceReference(fencePath); Evidence("fence-reference", new { reference, path = fencePath, RunId, Environment.Profile.DatasetId });
+            string reference = handover is null ? DemoEvidence.FenceReference(fencePath) : await handover.VerifyStopped(lifetime.Token);
+            Evidence("fence-reference", new { reference, path = fencePath, RunId, Environment.Profile.DatasetId });
             await Environment.Recover("promotion-s2", "Promotion", candidate: 2, fence: reference, token: lifetime.Token);
             await WaitStable(2, 1); Final(await Result(2));
         }, true);

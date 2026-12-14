@@ -93,18 +93,26 @@ public sealed class DemoEnvironment(DemoProfile profile) : IAsyncDisposable
             throw new InvalidOperationException($"S{nodeId} Host exited before SQL/TLS readiness (exit {exit}). Inspect that node's host .err.log for its startup phase and SQL error; no business scenario has started.");
         }
     }
-    public async Task Recover(string key, string kind, int source = 3, int target = 1, int candidate = 2, string? fence = null, CancellationToken token = default)
+    public async Task Recover(string key, string kind, int source = 3, int target = 1, int candidate = 2, string? fence = null, CancellationToken token = default, int formerLeader = 3)
     {
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
         token = operation.Token;
         await lifecycle.WaitAsync(token);
         try
         {
+            if (kind == "Promotion" && (formerLeader is < 1 or > 3 || candidate is < 1 or > 3 || candidate == formerLeader))
+                throw new InvalidOperationException("The candidate must be one of the two survivors.");
+            int[] participants = kind switch
+            {
+                "Bootstrap" => [1, 2, 3],
+                "Promotion" => Enumerable.Range(1, 3).Where(id => id != formerLeader).ToArray(),
+                _ => [source, target]
+            };
             var recovery = journal.Prepare(key, () => new
             {
                 runId = Guid.NewGuid(),
                 kind,
-                participants = kind == "Bootstrap" ? new[] { 1, 2, 3 } : kind == "Promotion" ? new[] { 1, 2 } : new[] { source, target },
+                participants,
                 adminCertificatePath = profile.AdminCertificate,
                 operatorId = "demo-operator",
                 serverPins = profile.Nodes.ToDictionary(n => n.Id.ToString(), n => n.Pin),
@@ -114,7 +122,8 @@ public sealed class DemoEnvironment(DemoProfile profile) : IAsyncDisposable
                 fenceEvidenceReference = fence
             });
             var request = DemoJson.Read<JsonElement>(recovery.Request);
-            if (recovery.Kind != kind || kind == "Rejoin" && (request.GetProperty("sourceNodeId").GetInt32() != source || request.GetProperty("returningNodeId").GetInt32() != target) ||
+            if (recovery.Kind != kind || !request.GetProperty("participants").EnumerateArray().Select(id => id.GetInt32()).SequenceEqual(participants) ||
+                kind == "Rejoin" && (request.GetProperty("sourceNodeId").GetInt32() != source || request.GetProperty("returningNodeId").GetInt32() != target) ||
                 kind == "Promotion" && (request.GetProperty("candidateNodeId").GetInt32() != candidate || request.GetProperty("fenceEvidenceReference").GetString() != fence))
                 throw new InvalidDataException("Existing recovery key belongs to a different operation.");
             if (!journal.IsCompleted(recovery)) await RunRecovery(recovery, token);

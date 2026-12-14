@@ -2,8 +2,8 @@ using De6.Desktop;
 
 namespace De6.Demo.Dashboard;
 
-// Embedded in the LAN cluster page. All controls here read recordings only.
-internal sealed class LanRecordings : UserControl
+// Embedded in each cluster page. All controls here read recordings only.
+internal sealed class CaseRecordingsView : UserControl
 {
     private readonly ServerStatusCard[] cards = [new(1), new(2), new(3)];
     private readonly CasePanel panel = new();
@@ -18,20 +18,20 @@ internal sealed class LanRecordings : UserControl
     internal event Action? BrowseRequested;
     internal string? SelectedFile => selector.SelectedIndex >= 0 ? records[selector.SelectedIndex].Path : null;
 
-    internal LanRecordings()
+    internal CaseRecordingsView(string mode)
     {
         Dock = DockStyle.Fill;
         BackColor = Visuals.Surface;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, AutoScroll = true, AutoScrollMinSize = new(850,560) };
         foreach (int height in new[] { 50, 34, 148, 48 }) layout.RowStyles.Add(new(SizeType.Absolute, height));
         layout.RowStyles.Add(new(SizeType.Percent, 100));
-        var title = new Label { Text = "LAN   /   XEM LẠI KIỂM THỬ", Font = new("Segoe UI", 16, FontStyle.Bold),
+        var title = new Label { Text = $"{mode}   /   XEM LẠI KIỂM THỬ", Font = new("Segoe UI", 16, FontStyle.Bold),
             TextAlign = ContentAlignment.MiddleLeft, Padding = new(14,0,0,0), BackColor = Visuals.Navy, ForeColor = Color.White, Dock = DockStyle.Fill };
         var row = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
         foreach (var card in cards) { row.ColumnStyles.Add(new(SizeType.Percent, 33.333f)); row.Controls.Add(card); }
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, AutoScroll = true, Margin = Padding.Empty };
         var browse = new ActionButton { Text = "Chọn bản ghi khác", AutoSize = true };
-        var back = new ActionButton { Text = "Về điều phối LAN", AutoSize = true };
+        var back = new ActionButton { Text = $"Về điều phối {mode}", AutoSize = true };
         Visuals.Style(browse); Visuals.Style(back, true);
         actions.Controls.AddRange([selector, browse, back]);
         var content = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
