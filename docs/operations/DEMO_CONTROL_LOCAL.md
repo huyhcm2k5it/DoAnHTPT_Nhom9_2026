@@ -12,15 +12,41 @@ Từ thư mục repository:
 
 Đã build Release thì thêm `-NoBuild`. Máy cần .NET 10 SDK, Windows và SQL Express local `lpc:.\SQLEXPRESS` với quyền tạo database. Chạy bằng cùng tài khoản Windows đang dùng SQL.
 
-1. Chọn mã ca, bấm **Chuẩn bị ca mới**. Chương trình tạo profile mới và ba DB `De6_DemoCtl_<ProfileId>_S1/S2/S3`; không reset hoặc tái sử dụng DB cũ.
-2. Bấm **Xác nhận & cấp quyền** để bootstrap profile seed. S3 ban đầu là Primary, S1/S2 là Backup.
-3. Bấm **Chạy bước kế tiếp** để xem từng mốc, đối chiếu ba thẻ server và bằng chứng ở dòng thời gian.
-4. T10/T12 dừng tại bước cấp Primary mới để người vận hành xác nhận. T14 phải từ chối khi không có fence.
-5. **Xem báo cáo** mở HTML; **Dừng cụm** giữ dữ liệu SQL và dừng các tiến trình của profile. Đóng dashboard cũng thực hiện dọn tiến trình.
+Chọn **Local · một máy**. Dashboard tự chạy ba Agent và ba Host trên 127.0.0.1. Bạn không cần nhập IP, tạo gói LAN hay chạy Run-S1/S2/S3. Mỗi lần chuẩn bị tạo một profile và ba DB mới `De6_DemoCtl_<ProfileId>_S1/S2/S3`. Dữ liệu cũ được giữ lại.
 
-Trong T10, sau khi chạy xong bước giữ FINAL, có thể chọn **Ngắt S3 và tự phục hồi** rồi xác nhận cho lần chạy này. Dashboard thực hiện các bước còn lại bằng đúng kịch bản T10, gồm đối soát trước khi chuyển quyền, tra lại kết quả, Rejoin và kiểm tra cuối ca. Chọn **Log 3 Host** để theo dõi PID và log của từng tiến trình. Bấm nút chạy từng bước nếu muốn xác nhận riêng tại bước cấp Primary.
+### Chạy một ca trên Dashboard
 
-Trên thẻ server, **Mở quầy** mở menu client A/B/C. Lấy thông tin đăng nhập của riêng profile tại **Tài khoản demo**. Không dùng tài khoản/chứng thư LAN cho bộ local.
+1. Chọn mã ca rồi bấm **1. Chuẩn bị ca**. Đợi ba thẻ đều báo **SQL OK** và **Recovering**. Bấm **Log 3 Host** để xem PID và log từng tiến trình.
+2. Bấm **Xác nhận cấp quyền** và kiểm tra đúng phiên trước khi đồng ý. Khi bootstrap thành công, S3 là Primary, S1 và S2 là Backup.
+3. Bấm **2. Chạy bước tiếp** để chạy từng bước. Theo dõi luồng, **Đối soát SQL**, **Bằng chứng** và **Các bước và log**. Di chuột lên dòng SQL để xem Leader, ứng viên, số lần retry, hàng đợi và lệnh chờ nhân bản.
+4. Với **T10**, chạy xong bước giữ FINAL trước khi phản hồi cho quầy. Bấm **Ngắt S3 và tự phục hồi** rồi xác nhận để Dashboard dừng Host S3, kiểm tra bằng chứng dừng, đối soát S1/S2, chuyển quyền cho S2, tra lại kết quả và cho S3 gia nhập lại. Nếu chạy từng bước, bạn xác nhận riêng tại bước cấp quyền. T12 cũng cần xác nhận cấp quyền. T14 phải từ chối khi thiếu bằng chứng dừng Primary.
+5. **Xem bằng chứng** mở báo cáo của ca. **Xem lại ca** ưu tiên bản ghi Local gần nhất của mã đang chọn. Phát lại chỉ đọc nhật ký, không gửi giao dịch.
+
+### Thử ngắt S3 khi quầy đang đếm ngược
+
+1. Bấm **Bán vé thủ công · T01–T05**. Đây là một phiên riêng. Đợi ba Host sẵn sàng rồi bấm **Mở bán vé** và xác nhận bootstrap.
+2. Xem **Tài khoản quầy**, bấm **Mở quầy bán vé**, chọn C2 và đăng nhập bằng tài khoản B của phiên. C1 dùng A, C3 dùng C.
+3. Giữ ghế. Khi quầy đã nhận kết quả và bắt đầu đếm ngược, bấm **Ngắt S3 và tự phục hồi** rồi xác nhận. Thời hạn giữ ghế vẫn tiếp tục. Kiểm tra S2 lên Primary, S1 và S3 là Backup. Thử xác nhận mua nếu ghế còn hạn.
+4. Phiên này minh họa mất Primary sau khi quầy đã nhận kết quả giữ ghế. T10 kiểm tra mất Primary trước khi quầy nhận FINAL. Phiên tay không tự chấm PASS cho T10.
+
+**Dừng cụm** đóng quầy, Host và Agent thuộc ca Local, giữ lại DB và bằng chứng. Đóng Dashboard cũng dừng các cụm do Dashboard điều khiển. Tab **Hiệu năng** dùng ca đo riêng và yêu cầu xác nhận trước khi bootstrap.
+
+### Ngắt và phục hồi Host trong Local và LAN
+
+Chọn **Bán vé thủ công** để thấy ba nút trên từng thẻ. **Xem log** đọc riêng log và PID của Host qua Agent. **Log 3 Host** mở đồng thời ba cột. Sau **Mở bán vé** và xác nhận bootstrap, chờ đủ ba thẻ sẵn sàng rồi thử theo thứ tự sau.
+
+| Thao tác | Điều cần kiểm tra |
+|---|---|
+| **Ngắt Host** trên S1 | S1 dừng đúng PID. Agent, SQL và quầy vẫn chạy. S3 và S2 có thể xác nhận giao dịch khi đồng bộ. |
+| **Ngắt Host** trên S2 khi S1 đang dừng | Đọc và xác nhận cảnh báo mất quorum. Còn 1/3, Primary tạm dừng ghi. Thử giữ một ghế trống và kiểm tra giao dịch mới chưa được xác nhận. |
+| **Phục hồi** trên S2 | S2 khởi động ở RECOVERING và Rejoin từ S3. Chờ S2 BackupReady và S3 PrimaryReady rồi thử lại giao dịch. |
+| **Phục hồi** trên S1 | S1 đồng bộ từ S3. Đợi đủ 3/3 trước khi diễn tập chuyển quyền. |
+| **Ngắt Host** trên Primary S3 | Sau xác nhận, Dashboard kiểm tra biên nhận dừng và đề cử Bully, đối soát hai máy còn lại, cấp quyền S2 rồi đưa S3 trở lại làm Backup. |
+| **Ngắt Host** trên Primary S2 khi đã đủ 3/3 | Xác nhận một lượt riêng. Máy sống là S1 và S3. S3 chỉ được cấp quyền sau khi đúng ứng viên và qua đối soát. S2 trở lại làm Backup. |
+
+Khi một Backup đang dừng, Dashboard khóa thao tác ngắt Primary. Để thử ngắt từng Backup độc lập, phục hồi máy thứ nhất trước khi ngắt máy thứ hai. Số Host sẵn sàng là trạng thái quan sát được tại thời điểm kiểm tra. Kết quả của một giao dịch vẫn cần đối chiếu riêng theo RequestId.
+
+Nếu Rejoin của Backup bị gián đoạn, bấm **Phục hồi** trên đúng thẻ để tiếp tục cùng yêu cầu. Nếu chuyển quyền bị gián đoạn và còn biên nhận hợp lệ, dùng **Tiếp tục phục hồi**. Mất liên lạc với Agent không chứng minh Host đã dừng. Không tự cấp quyền khi thiếu bằng chứng. Thư mục của ca lưu kết quả trong `manual-backups` và `manual-handover`. Mỗi lượt có thư mục riêng.
 
 ## Cổng và dữ liệu
 
@@ -38,7 +64,7 @@ Mặc định profile và bằng chứng nằm trong `%USERPROFILE%\Documents\Ch
 
 [Ma trận kiểm thử](../testing/TEST_MATRIX.md) liệt kê mã demo và mã kỹ thuật. Script nhận mã kỹ thuật, ví dụ `-Case T10` chạy demo T08. Muốn chạy demo T10 (Primary dừng), chọn T10 trên Dashboard hoặc truyền `-Case T16` cho script.
 
-Tab Local tự động có đúng 10 mã bên dưới, cùng danh sách với tab LAN. Năm ca tay T01/T02/T03/T04/T05 được hướng dẫn riêng trong [MANUAL_DEMO_TESTS](../testing/MANUAL_DEMO_TESTS.md), dùng chế độ Bán vé thủ công của tab LAN và các quầy; không chèn giao dịch tay vào scenario tự động. Danh sách/record hiện hành tại [TEST_MATRIX](../testing/TEST_MATRIX.md).
+Tab Local tự động có đúng 10 mã bên dưới, cùng danh sách với tab LAN. Năm ca tay T01/T02/T03/T04/T05 được hướng dẫn riêng trong [MANUAL_DEMO_TESTS](../testing/MANUAL_DEMO_TESTS.md), dùng chế độ **Bán vé thủ công** trong Local hoặc LAN. Hãy tách giao dịch tay khỏi ca tự động. Danh sách/record hiện hành tại [TEST_MATRIX](../testing/TEST_MATRIX.md).
 
 ### Mười ca Dashboard và điều kiện quan trọng
 
@@ -88,4 +114,4 @@ T15 chụp snapshot được công bố trước khi gửi lệnh, so đủ 10 g
 
 `recovery/completed/` lưu các tiểu bước đã hoàn tất. Nút Tiếp tục phục hồi chạy đúng request trong pending.json trước, rồi bỏ qua các tiểu bước đã xong; không refreeze lượt cũ, không đổi RunId hoặc bytes checkpoint. Request bị sửa hash sẽ bị từ chối.
 
-Nút **Hủy & dừng** vẫn dùng được khi một bước đang chạy. Nó hủy I/O/vòng chờ và tiến trình operator do profile tạo, giữ pending/checkpoint, gỡ hook bằng kênh quản trị riêng rồi dừng các Host/agent/worker có danh tính khớp. Đóng cửa sổ thực hiện cùng quy trình. Ca bị hủy có kết luận BLOCKED, không tự cấp Primary hoặc reset SQL.
+Nút **Hủy và dừng** vẫn dùng được khi một bước đang chạy. Nó hủy I/O/vòng chờ và tiến trình operator do profile tạo, giữ pending/checkpoint, gỡ hook bằng kênh quản trị riêng rồi dừng các Host/agent/worker có danh tính khớp. Đóng cửa sổ thực hiện cùng quy trình. Ca bị hủy có kết luận BLOCKED, không tự cấp Primary hoặc reset SQL.

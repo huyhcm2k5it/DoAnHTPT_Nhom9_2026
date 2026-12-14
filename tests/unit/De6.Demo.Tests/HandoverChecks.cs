@@ -14,13 +14,14 @@ internal static class HandoverChecks
         public List<string> Actions { get; } = [];
         private bool crashed, promoted, started, rejoined;
 
-        public Cluster(string folder)
+        public Cluster(string folder, bool local)
         {
             var nodes = Enumerable.Range(1, 3).Select(id =>
-                new DemoNode(id, $"192.0.2.{id}", 9001, 9100, 9200, "", "", "", "", "", "demo")).ToArray();
+                new DemoNode(id, local ? "127.0.0.1" : $"192.0.2.{id}", local ? 9000 + id : 9001, local ? 9100 + id : 9100, local ? 9200 + id : 9200, "", "", "", "", "", "demo")).ToArray();
             Profile = new(Guid.NewGuid(), "121212121212", folder, "", "", "", "", "", [], nodes,
-                Mode: "LAN", LanSessionId: "101010101010", AgentDatasetId: Guid.NewGuid());
-            DemoJson.Save(Path.Combine(folder, "manual-sale.json"), new { mode = "MANUAL_LAN", Profile.DatasetId });
+                Mode: local ? "LOCAL" : "LAN", LanSessionId: local ? null : "101010101010",
+                AgentDatasetId: local ? null : Guid.NewGuid());
+            DemoJson.Save(Path.Combine(folder, "manual-sale.json"), new { mode = $"MANUAL_{Profile.Mode}", Profile.DatasetId });
         }
 
         public Task<JsonElement> Status(int node, CancellationToken token)
@@ -69,9 +70,9 @@ internal static class HandoverChecks
             }
         }
 
-        public Task Promote(string fence, CancellationToken token)
+        public Task Promote(string key, int former, int candidate, string fence, CancellationToken token)
         {
-            if (!crashed || !fence.StartsWith("sha256:")) throw new Exception("Invalid fence");
+            if (former != 3 || candidate != 2 || !crashed || !fence.StartsWith("sha256:")) throw new Exception("Invalid fence");
             Actions.Add("promote");
             if (FailPromotion) { HasPendingRecovery = true; throw new IOException("Interrupted promotion"); }
             HasPendingRecovery = false;
@@ -79,9 +80,9 @@ internal static class HandoverChecks
             return Task.CompletedTask;
         }
 
-        public Task Rejoin(CancellationToken token)
+        public Task Rejoin(string key, int source, int target, CancellationToken token)
         {
-            if (!started) throw new Exception("Missing restart");
+            if (source != 2 || target != 3 || !started) throw new Exception("Missing restart");
             Actions.Add("rejoin");
             if (FailRejoin) { HasPendingRecovery = true; throw new IOException("Interrupted rejoin"); }
             HasPendingRecovery = false;
@@ -107,12 +108,25 @@ internal static class HandoverChecks
         string root = Directory.CreateTempSubdirectory("de6-handover-").FullName;
         try
         {
-            (Cluster cluster, DemoS3Handover flow) New()
+            (Cluster cluster, DemoS3Handover flow) New(bool local = false)
             {
-                var fake = new Cluster(Path.Combine(root, Guid.NewGuid().ToString("N")));
+                var fake = new Cluster(Path.Combine(root, Guid.NewGuid().ToString("N")), local);
                 return (fake, new DemoS3Handover(fake, fake.Profile.Root, _ => { }));
             }
-            var (cluster, flow) = New();
+            var (cluster, flow) = New(local: true);
+            await Reject<UnauthorizedAccessException>(() => flow.RunManual(false, default));
+            Check(cluster.Actions.Count == 0);
+            await flow.RunManual(true, default);
+            Check(cluster.Actions.SequenceEqual(["crash", "promote", "start", "rejoin"]));
+            Check(!flow.CanStart && !flow.CanResume);
+
+            (cluster, flow) = New(local: true);
+            DemoJson.Save(Path.Combine(cluster.Profile.Root, "manual-sale.json"),
+                new { mode = "MANUAL_LAN", cluster.Profile.DatasetId });
+            await Reject<InvalidDataException>(() => flow.RunManual(true, default));
+            Check(cluster.Actions.Count == 0);
+
+            (cluster, flow) = New();
             await Reject<UnauthorizedAccessException>(() => flow.RunManual(false, default));
             await Reject<InvalidOperationException>(() => flow.Crash(default, () => false));
             Check(cluster.Actions.Count == 0);

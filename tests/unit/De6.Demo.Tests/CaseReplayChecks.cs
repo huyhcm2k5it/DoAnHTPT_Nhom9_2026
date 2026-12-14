@@ -89,6 +89,18 @@ internal static class CaseReplayChecks
             Check(list[0].Read().DisplayId == "T06" && list[1].Read().DisplayId == "T12");
             File.WriteAllText(recent, start + "\n");
             Reject(() => list[1].Read());
+            string localRoot = Path.Combine(temp, "LocalDemo");
+            Check(CaseRecording.LatestLocal(localRoot).Length == 0);
+            string localFolder = Directory.CreateDirectory(Path.Combine(localRoot, "l1", "T16", run.ToString("N"))).FullName;
+            string localFile = Path.Combine(localFolder, "observations.jsonl");
+            File.WriteAllText(localFile, Report("READY", "T16").Replace("\"LAN\"", "\"LOCAL\"") + "\n");
+            var local = CaseRecording.LatestLocal(localRoot).Single();
+            Check(local.Read().DisplayId == "T10" && local.Mode == "LOCAL");
+            Check(CaseRecording.Find(localFile, local.Read()).Single().Path == localFile);
+            Check(CaseRecording.LatestLocal(Path.Combine(temp, "cases")).Length == 0);
+            File.WriteAllText(localFile, Report("READY", "T16") + "\n");
+            Reject(() => local.Read());
+
             string standalone = Path.Combine(temp, "observations.jsonl");
             File.WriteAllText(standalone, start + "\n");
             Check(CaseRecording.Find(standalone, CaseReplay.Read(standalone)).Length == 1);

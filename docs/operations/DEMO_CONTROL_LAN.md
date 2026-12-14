@@ -1,6 +1,6 @@
 # Dashboard Local và LAN
 
-Dashboard có hai tab: **Local · một máy** và **LAN · ba máy**. Tab Local giữ cách chạy cũ. Tab LAN có chế độ theo dõi cụm đang có và chế độ điều khiển bộ demo qua agent.
+**[Local · một máy](DEMO_CONTROL_LOCAL.md)** và **LAN · ba máy** dùng chung giao diện điều phối, luồng kiểm thử, đối soát SQL, bán vé thủ công và xem lại ca. Local tự chạy ba Agent trên cùng máy và lưu bằng chứng riêng. LAN có chế độ theo dõi cụm đang có và chế độ điều khiển bộ demo qua Agent.
 
 **Cách chạy nhanh khi IP đổi: [LAN_QUICKSTART.md](LAN_QUICKSTART.md).** Script dựng bản sạch từ đúng commit S3 bằng SDK đã chốt, so manifest rồi chạy; chứng chỉ có tên TLS cố định. [Cách phát ZIP thủ công](README_LAN_S3.md) vẫn được ghi riêng. Cả hai cách đều giữ kiểm tra hash/TLS và không build lại trong thư mục phát hành.
 
@@ -81,6 +81,8 @@ Có thể xuất bộ qua dòng lệnh với IP trong cấu hình LAN:
 ### Chạy năm ca thao tác tay
 
 Kết nối đủ ba Agent → **Bán vé thủ công** → kiểm tra Host RECOVERING/SQL → **Mở bán vé** và xác nhận bootstrap → chờ đúng vai trò phục vụ → **Tài khoản quầy** → **Mở quầy bán vé**. Chọn C1/C2/C3 để mở trên đúng máy S1/S2/S3; gói C2 cho máy thứ tư được xuất theo ca đang chạy.
+
+Dùng **Xem log**, **Ngắt Host** và **Phục hồi** trên từng thẻ theo [kịch bản ngắt Host trong Local và LAN](DEMO_CONTROL_LOCAL.md#ngắt-và-phục-hồi-host-trong-local-và-lan). Agent thực hiện lệnh trên máy đang sở hữu Host của ca. Các nút thao tác riêng chỉ xuất hiện khi bán vé thủ công. Chế độ theo dõi vẫn chỉ đọc.
 
 Người chạy thực hiện T01/T02/T03/T04, chạy T05 cuối trên ca mới và ghi record. Chế độ thủ công không tự chấm PASS. Dừng ca trước khi đổi sang kịch bản tự động, giữ DB và bằng chứng cũ.
 

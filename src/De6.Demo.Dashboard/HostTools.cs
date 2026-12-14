@@ -21,34 +21,39 @@ internal sealed class HostTools : FlowLayoutPanel
         Visuals.Style(logs);
         Visuals.Style(failover, danger: true);
         Controls.AddRange([logs, failover]);
-        logs.Click += (_, _) =>
-        {
-            if (current?.IsRunning != true) return;
-            if (viewer is { IsDisposed: false }) { viewer.Activate(); return; }
-            viewer = new HostLogForm(current);
-            viewer.Show(FindForm());
-        };
+        logs.Click += (_, _) => ShowLogs();
         failover.Click += (_, _) => Requested?.Invoke();
     }
 
-    public void UpdateCase(DemoEnvironment? environment, bool allowCrash)
+    public void ShowLogs(int? node = null)
     {
+        if (current?.IsRunning != true) return;
+        if (viewer is { IsDisposed: false } && viewer.Node == node) { viewer.Activate(); return; }
+        CloseViewer();
+        viewer = new HostLogForm(current, node);
+        viewer.Show(FindForm());
+    }
+
+    public void UpdateCase(DemoEnvironment? environment, bool allowCrash, int primary = 3)
+    {
+        failover.Text = $"Ngắt S{primary} và tự phục hồi";
         if (!ReferenceEquals(current, environment)) { CloseViewer(); current = environment; }
         logs.Enabled = current?.IsRunning == true;
         failover.Enabled = logs.Enabled && allowCrash;
     }
 
-    public bool Confirm(DemoEnvironment environment, bool manual, bool resume = false)
+    public bool Confirm(DemoEnvironment environment, bool manual, bool resume = false, int primary = 3)
     {
+        int candidate = primary == 3 ? 2 : 3;
         string action = resume ? "Tiếp tục đúng lần phục hồi đang dở, không ngắt Host lần nữa." :
-            "Dừng Host S3 của ca này, giữ Agent và SQL đang chạy.";
+            $"Dừng Host S{primary} của ca này, giữ Agent và SQL đang chạy.";
         string scope = manual ? "Ca bán vé thủ công. Thời hạn giữ ghế vẫn tiếp tục." :
             "T10 · Sau khi S3 trở lại, tự đối chiếu kết quả và xuất bằng chứng.";
         return MessageBox.Show(FindForm(),
             $"{environment.Profile.Mode} · {environment.Profile.ProfileId}\n{scope}\n\n{action}\n" +
-            "Chỉ cấp quyền S2 sau khi xác minh S3 dừng và đối soát S1/S2. Sau đó tự mở S3 và cho tham gia lại làm Backup.\n\n" +
+            $"Chỉ cấp quyền S{candidate} sau khi xác minh S{primary} dừng và đối soát S1/S{candidate}. Sau đó tự mở S{primary} và cho tham gia lại làm Backup.\n\n" +
             "Bạn phê duyệt chuỗi thao tác này cho lần chạy hiện tại?",
-            resume ? "Tiếp tục phục hồi" : "Ngắt S3 và chuyển quyền sang S2",
+            resume ? "Tiếp tục phục hồi" : $"Ngắt S{primary} và chuyển quyền sang S{candidate}",
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
     }
 
@@ -64,26 +69,31 @@ internal sealed class HostLogForm : Form
     private readonly RichTextBox[] panes = new RichTextBox[3];
     private bool reading;
 
-    public HostLogForm(DemoEnvironment current)
+    internal int? Node { get; }
+    private readonly int[] ids;
+    public HostLogForm(DemoEnvironment current, int? node = null)
     {
         environment = current;
-        Text = $"DE6 · Log Host trực tiếp · {current.Profile.Mode} · {current.Profile.ProfileId}";
-        Size = new Size(1160, 540);
-        MinimumSize = new Size(860, 370);
+        Node = node;
+        ids = node is int id ? [id] : [1, 2, 3];
+        Text = $"DE6 · Log Host {(node.HasValue ? $"S{node}" : "trực tiếp")} · {current.Profile.Mode} · {current.Profile.ProfileId}";
+        Size = new Size(node.HasValue ? 790 : 1160, 540);
+        MinimumSize = new Size(node.HasValue ? 500 : 860, 370);
         StartPosition = FormStartPosition.CenterParent;
         BackColor = Visuals.Surface;
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, Padding = new(8) };
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = ids.Length, RowCount = 2, Padding = new(8) };
         table.RowStyles.Add(new(SizeType.Absolute, 68));
         table.RowStyles.Add(new(SizeType.Percent, 100));
-        for (int i = 0; i < 3; i++)
+        for (int column = 0; column < ids.Length; column++)
         {
-            table.ColumnStyles.Add(new(SizeType.Percent, 100f / 3));
+            int i = ids[column] - 1;
+            table.ColumnStyles.Add(new(SizeType.Percent, 100f / ids.Length));
             labels[i] = new Label { Dock = DockStyle.Fill, ForeColor = Visuals.Ink, TextAlign = ContentAlignment.MiddleLeft,
                 Text = $"S{i+1} · Đang đọc…", Font = new("Segoe UI", 10, FontStyle.Bold) };
             panes[i] = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, DetectUrls = false, BorderStyle = BorderStyle.None,
                 Font = new("Consolas", 10), BackColor = Visuals.Navy, ForeColor = Color.White };
-            table.Controls.Add(labels[i], i, 0);
-            table.Controls.Add(panes[i], i, 1);
+            table.Controls.Add(labels[i], column, 0);
+            table.Controls.Add(panes[i], column, 1);
         }
         Controls.Add(table);
         Shown += async (_, _) => { refresh.Start(); await ReadAll(); };
@@ -101,7 +111,7 @@ internal sealed class HostLogForm : Form
         if (reading || IsDisposed) return;
         if (!environment.IsRunning) { Close(); return; }
         reading = true;
-        try { await Task.WhenAll(Enumerable.Range(1, 3).Select(ReadNode)); }
+        try { await Task.WhenAll(ids.Select(ReadNode)); }
         finally { reading = false; }
     }
 

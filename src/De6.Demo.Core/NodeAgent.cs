@@ -162,6 +162,9 @@ public sealed class NodeAgent
             case "STOP_CLIENT":
                 if(client is not null) await client.Stop();return DemoJson.Element(new {status="OK"});
             case "START_HOST":
+                if (p.TryGetProperty("expectedStoppedHost", out var stoppedHost) &&
+                    (host is null || host.Alive || host.Record != stoppedHost.Deserialize<DemoProcessRecord>(DemoJson.Options)))
+                    throw new InvalidOperationException("The stopped Host changed since preflight. Verify its PID and case.");
                 VerifyBuild();
                 if (profile.Mode == "LAN_NODE" && activeProfile.ProfileId == profile.ProfileId) throw new InvalidOperationException("Prepare a case before starting Host.");
                 if (host?.Alive == true) return DemoJson.Element(new { status = "OK", alreadyRunning = true });

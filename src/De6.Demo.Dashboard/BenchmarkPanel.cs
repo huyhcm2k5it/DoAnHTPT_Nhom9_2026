@@ -27,14 +27,16 @@ public sealed class BenchmarkPanel : UserControl
     public string Workload => workload.SelectedIndex == 0 ? "ReadSeats" : "SeatRace";
     public int Clients => Workload == "SeatRace" ? 3 : clients.SelectedIndex == 0 ? 1 : 3;
     public int Requests => Workload == "SeatRace" ? 1 : (int)count.Value;
-    public BenchmarkPanel()
+    private readonly bool local;
+    public BenchmarkPanel(bool local)
     {
+        this.local = local;
         Dock = DockStyle.Fill; Padding = new(12); BackColor = Visuals.Surface; AutoScroll=true;
         var layout = new TableLayoutPanel { Dock = DockStyle.Top, Height=760, ColumnCount = 1, RowCount = 9 };
         foreach (int h in new[] { 45, 145, 55, 45, 35, 65 }) layout.RowStyles.Add(new(SizeType.Absolute,h));
         layout.RowStyles.Add(new(SizeType.Percent,55)); layout.RowStyles.Add(new(SizeType.Percent,45));
         layout.RowStyles.Add(new(SizeType.Absolute,60));
-        layout.Controls.Add(new Label { Text = "HIỆU NĂNG  /  ĐO QUA CLIENT SDK + TCP/TLS", Dock=DockStyle.Fill,
+        layout.Controls.Add(new Label { Text = local ? "HIỆU NĂNG  /  LOCAL · BA HOST TRÊN MỘT MÁY" : "HIỆU NĂNG  /  ĐO QUA CLIENT SDK + TCP/TLS", Dock=DockStyle.Fill,
             Font=new("Segoe UI",16,FontStyle.Bold), ForeColor=Visuals.Ink });
         var nodeRow = new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=3 };
         foreach (var card in cards) { nodeRow.ColumnStyles.Add(new(SizeType.Percent,33.333f));nodeRow.Controls.Add(card); }
@@ -74,11 +76,11 @@ public sealed class BenchmarkPanel : UserControl
             }
             catch(Exception e){MessageBox.Show(this,e.Message,"Chưa xuất được báo cáo");}
         };
-        Reset(); SetAvailable(false,false,false);
+        Reset(); ClearNodes(); SetAvailable(false,false,false);
     }
     public void Reset()
     {
-        result=null;grid.Rows.Clear();progress.Value=0;status.Text="Chưa chuẩn bị · kết nối phiên LAN ở tab Cụm trước.";
+        result=null;grid.Rows.Clear();progress.Value=0;status.Text = local ? "LOCAL · Đo trên ba Host cùng một máy, chung SQL Express. Bấm Chuẩn bị để tạo dữ liệu riêng." : "Chưa chuẩn bị · kết nối phiên LAN ở tab Cụm trước.";
         numbers.Text="Trung vị —    p95 —    Thông lượng —\nHợp lệ —    Từ chối nghiệp vụ —    UNKNOWN —    Lỗi —";
         plot.Samples=[];plot.Invalidate();export.Enabled=false;
     }
@@ -90,7 +92,7 @@ public sealed class BenchmarkPanel : UserControl
         export.Enabled=!measuring&&result is not null;
     }
     public void Node(DemoNode node,JsonElement? host,string agent)=>cards[node.Id-1].UpdateState(node,host,agent);
-    public void ClearNodes(){foreach(var c in cards)c.ResetState();}
+    public void ClearNodes(){foreach(var c in cards)c.ResetState(local);}
     public void Render(BenchmarkRun run)
     {
         result=run;
