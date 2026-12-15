@@ -436,7 +436,7 @@ internal sealed class ClusterDashboardControl : UserControl
             serverCards[i].SetActions(running, running, enabled && canStop, enabled && hosts?.CanRestore(id) == true);
         }
         hostTools.UpdateCase(stopping || benchmarkMode ? null : environment, !busy &&
-            (scenario?.CanRunT10Handover == true || enabled && AllReady && hosts?.CanTransfer == true), hosts?.Primary ?? 3);
+            (scenario?.CanRunT10Handover == true || enabled && AllReady && hosts?.CanTransfer == true), hosts?.Primary ?? 3, manualCase);
         if (!running || !manualReady || hosts == null) return;
         int count = readyEpochs[hosts.Primary - 1] is long leaderEpoch ? readyEpochs.Count(value => value == leaderEpoch) : 0;
         bool lost = (isolatedPrimary || count == 1) && stoppedHosts.Count(stopped => stopped) == 2;
@@ -445,6 +445,8 @@ internal sealed class ClusterDashboardControl : UserControl
             lost ? "1/3 · Mất quorum, chưa thể ghi mới" :
             isolatedPrimary ? $"Primary S{hosts.Primary} chưa có Backup đủ điều kiện · Tạm dừng ghi" :
             count >= 2 ? $"{count}/3 Host sẵn sàng · Primary S{hosts.Primary}" : "Đang xác minh trạng thái cụm";
+        if (!busy && count == 2 && hosts.DeferredNode is int offline && stoppedHosts[offline - 1])
+            message += $" · S{offline} đang dừng, bấm Phục hồi trên thẻ S{offline} để đồng bộ";
         status.Text = $"{ModeName} · BÁN VÉ THỦ CÔNG · {message} · {view?.ProfileId}";
         status.ForeColor = lost || isolatedPrimary || hosts.CanResume || hosts.TransferBlocked ? Color.Firebrick : Visuals.Muted;
     }
@@ -482,12 +484,17 @@ internal sealed class ClusterDashboardControl : UserControl
         if (manualCase && manualReady && manualHosts is { } hosts)
         {
             if (resumeTransfer ? !hosts.CanResume : !hosts.CanTransfer || !AllReady) return;
-            if (!hostTools.Confirm(environment, true, resumeTransfer, hosts.Primary)) return;
+            var mode = resumeTransfer ? hosts.PendingRejoinMode :
+                hostTools.ChooseRejoinMode(environment, hosts.Primary, hosts.Candidate);
+            if (mode == null || resumeTransfer && !hostTools.Confirm(environment, mode, hosts.Primary)) return;
+            string expected = mode == DemoRejoinMode.Manual
+                ? $"S{hosts.Candidate} Primary, S1 Backup, S{hosts.Primary} chờ phục hồi thủ công"
+                : $"S{hosts.Candidate} Primary, S1 và S{hosts.Primary} Backup";
             await RecordHostAction(resumeTransfer ? "Tiếp tục chuyển quyền" : $"Ngắt Primary S{hosts.Primary}",
-                $"S{hosts.Candidate} Primary, S1 và S{hosts.Primary} Backup", () => hosts.Transfer(true, resumeTransfer, operation!.Token));
+                expected, () => hosts.Transfer(true, resumeTransfer, operation!.Token, mode.Value));
             return;
         }
-        if (!resumeTransfer && scenario is { CanRunT10Handover: true } current && hostTools.Confirm(environment, false))
+        if (!resumeTransfer && scenario is { CanRunT10Handover: true } current && hostTools.Confirm(environment))
             await current.RunT10Handover(true);
         await Poll();
     }

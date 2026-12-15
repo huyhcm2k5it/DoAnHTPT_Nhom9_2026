@@ -14,12 +14,17 @@ public sealed class DemoS3Handover
         : this(new HandoverCluster(environment), folder, log) { }
 
     private readonly int former, successor;
+    internal DemoRejoinMode RejoinMode { get; }
+    internal (DemoProcessRecord Process, long Epoch)? DeferredHost { get; private set; }
     private readonly string operation = Guid.NewGuid().ToString("N");
 
     // T10 always starts on S3. Later manual transfers use the current Primary.
-    internal DemoS3Handover(IHandoverCluster cluster, string folder, Action<string> log, int former = 3)
+    internal DemoS3Handover(IHandoverCluster cluster, string folder, Action<string> log, int former = 3,
+        DemoRejoinMode rejoinMode = DemoRejoinMode.Automatic)
     {
         if (former is not (2 or 3)) throw new ArgumentOutOfRangeException(nameof(former));
+        if (!Enum.IsDefined(rejoinMode)) throw new ArgumentOutOfRangeException(nameof(rejoinMode));
+        RejoinMode = rejoinMode;
         this.former = former;
         successor = former == 3 ? 2 : 3;
         this.cluster = cluster;
@@ -127,7 +132,10 @@ public sealed class DemoS3Handover
             if (original == null)
             {
                 DemoJson.Save(Path.Combine(folder, "approval.json"), new { Profile.ProfileId, Profile.DatasetId,
-                    utc = DateTimeOffset.UtcNow, action = $"manual-crash-s{former}-promote-s{successor}-rejoin-s{former}" });
+                    utc = DateTimeOffset.UtcNow, rejoinMode = RejoinMode.ToString(),
+                    action = RejoinMode == DemoRejoinMode.Manual
+                        ? $"manual-crash-s{former}-promote-s{successor}"
+                        : $"manual-crash-s{former}-promote-s{successor}-rejoin-s{former}" });
                 await Crash(token);
             }
             if (!promoted)
@@ -151,8 +159,23 @@ public sealed class DemoS3Handover
             }
             if (!started)
             {
-                await DemoEnvironment.Wait(async () => Ready(await cluster.Status(successor, token), Profile.DatasetId, successor, successor)
-                    && Ready(await cluster.Status(1, token), Profile.DatasetId, 1, successor), $"S{successor} Primary, S1 Backup", 40, token);
+                JsonElement[] pair = [];
+                await DemoEnvironment.Wait(async () =>
+                {
+                    pair = await Task.WhenAll(cluster.Status(successor, token), cluster.Status(1, token));
+                    return Ready(pair[0], Profile.DatasetId, successor, successor) && Ready(pair[1], Profile.DatasetId, 1, successor)
+                        && pair[0].GetProperty("epoch").GetInt64() > 0
+                        && pair[0].GetProperty("epoch").GetInt64() == pair[1].GetProperty("epoch").GetInt64();
+                }, $"S{successor} Primary, S1 Backup", 40, token);
+                if (RejoinMode == DemoRejoinMode.Manual)
+                {
+                    // The former Primary is now a stopped Backup in the newly verified epoch.
+                    await VerifyStopped(token);
+                    DemoJson.Save(Path.Combine(folder, "roles-before-manual-rejoin.json"), pair);
+                    DeferredHost = (original!, pair[0].GetProperty("epoch").GetInt64());
+                    completed = true;
+                    return;
+                }
                 log($"S{successor} đã nhận quyền Primary. Đang mở lại S{former} ở RECOVERING.");
                 var agent = await AgentStatus(cluster, former, token);
                 if (!agent.GetProperty("hostAlive").GetBoolean())

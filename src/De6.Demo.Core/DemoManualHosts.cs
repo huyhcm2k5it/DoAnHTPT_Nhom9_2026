@@ -3,6 +3,8 @@ using static De6.Demo.DemoS3Handover;
 
 namespace De6.Demo;
 
+public enum DemoRejoinMode { Automatic, Manual }
+
 // An instance is scoped to one bootstrapped manual sale, never to a monitor or scripted case.
 public sealed class DemoManualHosts
 {
@@ -11,6 +13,8 @@ public sealed class DemoManualHosts
         public DemoProcessRecord Process { get; } = process;
         public long Epoch { get; } = epoch;
         public string Key { get; } = "backup-" + Guid.NewGuid().ToString("N");
+        public DemoS3Handover? Handover { get; init; }
+        public long? RequiredIndex;
         public bool RestartRequested, Rejoined, StopUncertain;
     }
 
@@ -23,6 +27,8 @@ public sealed class DemoManualHosts
     public int Primary { get; private set; } = 3;
     public int Candidate => Primary == 3 ? 2 : 3;
     public int StoppedCount => stopped.Count;
+    public DemoRejoinMode? PendingRejoinMode => transfer?.RejoinMode;
+    public int? DeferredNode => stopped.Where(item => item.Value.Handover != null).Select(item => (int?)item.Key).SingleOrDefault();
     public bool CanResume => transfer?.CanResume == true;
     public bool TransferBlocked => transfer != null && !transfer.CanStart && !transfer.CanResume;
     public bool CanTransfer => transfer == null && stopped.Count == 0;
@@ -74,16 +80,23 @@ public sealed class DemoManualHosts
         finally { Volatile.Write(ref busy, 0); }
     }
 
-    public Task Transfer(bool approved, bool resume, CancellationToken token) => Run(approved, token, async () =>
+    public Task Transfer(bool approved, bool resume, CancellationToken token,
+        DemoRejoinMode rejoinMode = DemoRejoinMode.Automatic) => Run(approved, token, async () =>
     {
         if (resume ? !CanResume : !CanTransfer || cluster.HasPendingRecovery)
             throw new InvalidOperationException("Cần đủ ba Host hoặc tiếp tục đúng lần chuyển quyền đang dở.");
-        transfer ??= new(cluster, Path.Combine(Profile.Root, "manual-handover", Guid.NewGuid().ToString("N")), log, Primary);
+        // A retry keeps the original operator choice even if the caller passes the default.
+        transfer ??= new(cluster, Path.Combine(Profile.Root, "manual-handover", Guid.NewGuid().ToString("N")), log, Primary, rejoinMode);
         try
         {
             await transfer.RunManual(true, token);
+            int former = Primary;
+            if (transfer.DeferredHost is { } deferred)
+                stopped.Add(former, new Outage(deferred.Process, deferred.Epoch) { Handover = transfer });
             Primary = Candidate;
             transfer = null;
+            if (IsStopped(former))
+                log($"S{Primary} Primary · S1 Backup · Host S{former} đã dừng. Có thể bán vé trên 2/3 máy. Bấm Phục hồi trên S{former} khi muốn đồng bộ.");
         }
         catch
         {
@@ -93,7 +106,7 @@ public sealed class DemoManualHosts
         }
     });
 
-    private async Task<(DemoProcessRecord Process, long Epoch)> CheckReady(int id, CancellationToken token, bool forRejoin = false)
+    private async Task<(DemoProcessRecord Process, long Epoch, JsonElement State)> CheckReady(int id, CancellationToken token, bool forRejoin = false)
     {
         var agent = await AgentStatus(cluster, id, token);
         var process = agent.GetProperty("host").Deserialize<DemoProcessRecord>(DemoJson.Options)
@@ -103,7 +116,7 @@ public sealed class DemoManualHosts
         if (!IsReady(status, Profile.DatasetId, id, Primary) &&
             !(forRejoin && id == Primary && IsIsolatedPrimary(status, Profile.DatasetId, Primary)))
             throw new InvalidOperationException($"S{id} chưa sẵn sàng hoặc đã đổi vai trò.");
-        return (process, status.GetProperty("epoch").GetInt64());
+        return (process, status.GetProperty("epoch").GetInt64(), status);
     }
 
     public Task StopBackup(int node, bool approved, bool allowLossOfQuorum, CancellationToken token) =>
@@ -162,12 +175,25 @@ public sealed class DemoManualHosts
         var outage = stopped[node];
         if (cluster.HasPendingRecovery && !outage.RestartRequested)
             throw new InvalidOperationException("Cần hoàn tất yêu cầu phục hồi đang dở.");
-        if (!cluster.HasPendingRecovery && (await CheckReady(Primary, token, forRejoin: true)).Epoch != outage.Epoch)
-            throw new InvalidOperationException("Quyền Primary đã thay đổi.");
+        if (!cluster.HasPendingRecovery)
+        {
+            var source = await CheckReady(Primary, token, forRejoin: true);
+            if (source.Epoch != outage.Epoch) throw new InvalidOperationException("Quyền Primary đã thay đổi.");
+            // Pin the stable prefix once. New sales during Rejoin must not move the goal on retries.
+            if (outage.Handover != null && !outage.RestartRequested)
+                outage.RequiredIndex = source.State.GetProperty("stableIndex").GetInt64();
+        }
         var agent = await AgentStatus(cluster, node, token);
         if (!agent.GetProperty("hostAlive").GetBoolean())
         {
             RequireProcess(agent, Profile.ProfileId, outage.Process, false, node);
+            if (outage.Handover != null)
+            {
+                var fence = await outage.Handover.VerifyStopped(token);
+                DemoJson.Save(Path.Combine(Profile.Root, "manual-backups", outage.Key, "restore-approved.json"),
+                    new { node, Primary, Profile.DatasetId, outage.Epoch, outage.Process, outage.RequiredIndex, fence, utc = DateTimeOffset.UtcNow });
+                log($"S{node} · Cần đồng bộ đến ít nhất Log {outage.RequiredIndex} của Primary S{Primary}.");
+            }
             outage.RestartRequested = true;
             DemoEnvironment.Check(await cluster.Agent(node, new { type = "START_HOST", expectedStoppedHost = outage.Process }, token));
         }
@@ -198,10 +224,13 @@ public sealed class DemoManualHosts
             var pair = await Task.WhenAll(cluster.Status(Primary, token), cluster.Status(node, token));
             if (!Ready(pair[0], Profile.DatasetId, Primary, Primary) || !Ready(pair[1], Profile.DatasetId, node, Primary) ||
                 pair.Any(h => h.GetProperty("epoch").GetInt64() != outage.Epoch)) return false;
+            if (outage.RequiredIndex is long required && pair[1].GetProperty("localAppliedIndex").GetInt64() < required)
+                return false;
             DemoJson.Save(Path.Combine(Profile.Root, "manual-backups", outage.Key, "rejoined.json"), pair);
             return true;
         }, $"S{node} BackupReady", 40, token);
         stopped.Remove(node);
-        log($"S{node} · Đã xác minh BackupReady, cùng epoch với Primary S{Primary}.");
+        log($"S{node} · Đã xác minh BackupReady, cùng epoch với Primary S{Primary}." +
+            (outage.RequiredIndex is long index ? $" Đã áp dụng ít nhất đến Log {index}." : ""));
     });
 }
