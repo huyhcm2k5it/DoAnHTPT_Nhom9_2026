@@ -34,24 +34,52 @@ internal sealed class HostTools : FlowLayoutPanel
         viewer.Show(FindForm());
     }
 
-    public void UpdateCase(DemoEnvironment? environment, bool allowCrash, int primary = 3)
+    public void UpdateCase(DemoEnvironment? environment, bool allowCrash, int primary = 3, bool manualSale = false)
     {
-        failover.Text = $"Ngắt S{primary} và tự phục hồi";
+        failover.Text = manualSale ? $"Ngắt S{primary} và chuyển quyền" : $"Ngắt S{primary} và tự phục hồi";
         if (!ReferenceEquals(current, environment)) { CloseViewer(); current = environment; }
         logs.Enabled = current?.IsRunning == true;
         failover.Enabled = logs.Enabled && allowCrash;
     }
 
-    public bool Confirm(DemoEnvironment environment, bool manual, bool resume = false, int primary = 3)
+    public DemoRejoinMode? ChooseRejoinMode(DemoEnvironment environment, int primary, int candidate)
     {
+        var manual = new TaskDialogCommandLinkButton("Phục hồi thủ công",
+            $"Giữ S{primary} tắt để bán vé trên S1 và S{candidate}. Khi sẵn sàng, bấm Phục hồi trên thẻ S{primary} để đồng bộ.");
+        var automatic = new TaskDialogCommandLinkButton("Tự động phục hồi",
+            $"Mở lại S{primary} ngay sau khi chuyển quyền và đồng bộ từ S{candidate} để trở thành Backup.");
+        var cancel = TaskDialogButton.Cancel;
+        var page = new TaskDialogPage
+        {
+            Caption = $"{environment.Profile.Mode} · Bán vé thủ công · {environment.Profile.ProfileId}",
+            Heading = $"Ngắt Host S{primary} và chuyển quyền Primary cho S{candidate}?",
+            Text = $"Chọn một phương án để xác nhận. Chỉ cấp quyền sau khi xác minh S{primary} đã dừng và đối soát S1/S{candidate}. " +
+                   "Agent và SQL vẫn chạy. Thời hạn giữ ghế vẫn tiếp tục.",
+            Icon = TaskDialogIcon.Warning,
+            Buttons = { manual, automatic, cancel },
+            DefaultButton = cancel,
+            AllowCancel = true
+        };
+        var choice = TaskDialog.ShowDialog(FindForm()!, page);
+        if (choice == manual) return DemoRejoinMode.Manual;
+        if (choice == automatic) return DemoRejoinMode.Automatic;
+        return null;
+    }
+
+    public bool Confirm(DemoEnvironment environment, DemoRejoinMode? resumeMode = null, int primary = 3)
+    {
+        bool resume = resumeMode.HasValue;
         int candidate = primary == 3 ? 2 : 3;
-        string action = resume ? "Tiếp tục đúng lần phục hồi đang dở, không ngắt Host lần nữa." :
+        string action = resume ? "Tiếp tục đúng lần chuyển quyền đang dở, không ngắt Host lần nữa." :
             $"Dừng Host S{primary} của ca này, giữ Agent và SQL đang chạy.";
-        string scope = manual ? "Ca bán vé thủ công. Thời hạn giữ ghế vẫn tiếp tục." :
+        string scope = resume ? "Ca bán vé thủ công. Thời hạn giữ ghế vẫn tiếp tục." :
             "T10 · Sau khi S3 trở lại, tự đối chiếu kết quả và xuất bằng chứng.";
+        string after = resumeMode == DemoRejoinMode.Manual
+            ? $"Giữ S{primary} tắt cho đến khi bạn bấm Phục hồi trên thẻ S{primary}."
+            : $"Tự mở S{primary} và cho tham gia lại làm Backup.";
         return MessageBox.Show(FindForm(),
             $"{environment.Profile.Mode} · {environment.Profile.ProfileId}\n{scope}\n\n{action}\n" +
-            $"Chỉ cấp quyền S{candidate} sau khi xác minh S{primary} dừng và đối soát S1/S{candidate}. Sau đó tự mở S{primary} và cho tham gia lại làm Backup.\n\n" +
+            $"Chỉ cấp quyền S{candidate} sau khi xác minh S{primary} dừng và đối soát S1/S{candidate}. {after}\n\n" +
             "Bạn phê duyệt chuỗi thao tác này cho lần chạy hiện tại?",
             resume ? "Tiếp tục phục hồi" : $"Ngắt S{primary} và chuyển quyền sang S{candidate}",
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;

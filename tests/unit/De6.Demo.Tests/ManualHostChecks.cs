@@ -11,6 +11,7 @@ internal static class ManualHostChecks
         public bool HasPendingRecovery { get; private set; }
         public int Leader = 3, Epoch = 1, Stops, Starts, Promotions;
         public int WrongOwner, WrongEpoch, ChangedProcess;
+        public int StableIndex, LaggingNode, LaggingReads;
         public bool LoseStopResponse, FailRejoin, LoseStartResponse, LoseAgentAfterStop, WrongDataset;
         public readonly List<string> Keys = [];
         public readonly HashSet<int> Down = [], Recovering = [];
@@ -30,7 +31,9 @@ internal static class ManualHostChecks
             if (Down.Contains(node)) throw new IOException("Offline");
             var role = Recovering.Contains(node) ? "RECOVERING" : node == Leader ? "PRIMARYREADY" : "BACKUPREADY";
             if (node == Leader && Down.Count == 2) role = "BACKUPUNAVAILABLE";
+            bool delayed = node == LaggingNode && role == "BACKUPREADY" && ++LaggingReads == 1;
             return Task.FromResult(DemoJson.Element(new { nodeId = node, datasetId = WrongDataset ? Guid.Empty : Profile.DatasetId, role, sqlHealthy = true,
+                stableIndex = StableIndex, localAppliedIndex = delayed ? 0 : StableIndex,
                 epoch = Epoch + (WrongEpoch == node ? 1 : 0), acceptedLeaderId = Leader,
                 electionCandidateId = Down.Contains(Leader) ? (Leader == 3 ? 2 : 3) : 0 }));
         }
@@ -180,6 +183,58 @@ internal static class ManualHostChecks
                 fake.LoseAgentAfterStop = false;
                 await Restore(3);
                 Check(hosts.CanTransfer && fake.Promotions == 3);
+                // A separate manual sale holds the former Primary offline until a second approval.
+                var pair = new Cluster(Path.Combine(fake.Profile.Root, "deferred"), local);
+                var sale = new DemoManualHosts(pair, _ => { });
+                Task Defer() => sale.Transfer(true, false, default, DemoRejoinMode.Manual);
+                await Reject<UnauthorizedAccessException>(() => sale.Transfer(false, false, default, DemoRejoinMode.Manual));
+                Check(pair.Stops == 0);
+                pair.LoseAgentAfterStop = true;
+                await Reject<IOException>(Defer);
+                Check(sale.CanResume && sale.PendingRejoinMode == DemoRejoinMode.Manual && pair.Promotions == 0);
+                pair.LoseAgentAfterStop = false;
+                await sale.Transfer(true, true, default);
+                Check(pair.Stops == 1 && pair.Promotions == 1 && pair.Starts == 0 && pair.Keys.Count == 1);
+                Check(sale.Primary == 2 && pair.Leader == 2 && pair.Down.SetEquals([3]) && sale.CanRestore(3));
+                Check(!sale.CanResume && !sale.CanTransfer && sale.StoppedCount == 1 && sale.DeferredNode == 3);
+                Check(DemoManualHosts.IsReady(await pair.Status(1, default), pair.Profile.DatasetId, 1, 2) &&
+                      DemoManualHosts.IsReady(await pair.Status(2, default), pair.Profile.DatasetId, 2, 2));
+                await Reject<InvalidOperationException>(Defer);
+                await Reject<InvalidOperationException>(() => sale.Transfer(true, true, default));
+                await Reject<InvalidOperationException>(() => sale.RestoreBackup(1, true, default));
+                await Reject<UnauthorizedAccessException>(() => sale.RestoreBackup(3, false, default));
+                await Reject<InvalidOperationException>(() => sale.StopBackup(1, true, false, default));
+                pair.WrongEpoch = 2;
+                await Reject<InvalidOperationException>(() => sale.RestoreBackup(3, true, default));
+                pair.WrongEpoch = 0;
+                pair.WrongOwner = 3;
+                await Reject<InvalidOperationException>(() => sale.RestoreBackup(3, true, default));
+                pair.WrongOwner = 0;
+                Check(pair.Starts == 0 && pair.Down.SetEquals([3]));
+                // Simulate six durable events on S1/S2 while S3 is down.
+                pair.StableIndex = 6;
+                pair.LaggingNode = 3;
+                pair.FailRejoin = true;
+                await Reject<IOException>(() => sale.RestoreBackup(3, true, default));
+                Check(sale.CanRestore(3) && !sale.CanTransfer && pair.Starts == 1);
+                pair.FailRejoin = false;
+                await sale.RestoreBackup(3, true, default);
+                Check(pair.Keys[^1] == pair.Keys[^2] && pair.Starts == 1 && pair.Promotions == 1);
+                Check(pair.LaggingReads >= 2); // BackupReady alone was insufficient before Log 6.
+                var approval = Directory.GetFiles(pair.Profile.Root, "restore-approved.json", SearchOption.AllDirectories).Single();
+                Check(DemoJson.Read<JsonElement>(approval).GetProperty("requiredIndex").GetInt64() == 6);
+                Check(sale.Primary == 2 && sale.CanTransfer && sale.DeferredNode == null && pair.Down.Count == 0);
+                await Reject<InvalidOperationException>(() => sale.RestoreBackup(3, true, default));
+                await Defer();
+                Check(sale.Primary == 3 && sale.DeferredNode == 2 && pair.Down.SetEquals([2]));
+                await sale.RestoreBackup(2, true, default);
+                Check(pair.Promotions == 2 && pair.Starts == 2 && pair.Down.Count == 0 && sale.CanTransfer);
+                await Defer();
+                foreach (var fence in Directory.GetFiles(pair.Profile.Root, "fence.json", SearchOption.AllDirectories))
+                    File.AppendAllText(fence, " ");
+                await Reject<InvalidDataException>(() => sale.RestoreBackup(3, true, default));
+                Check(pair.Starts == 2 && pair.Down.SetEquals([3]));
+
                 DemoJson.Save(Path.Combine(fake.Profile.Root, "manual-sale.json"), new { mode = $"MANUAL_{fake.Profile.Mode}", datasetId = Guid.NewGuid() });
                 await Reject<InvalidDataException>(() => Stop(1));
             }

@@ -26,10 +26,20 @@ Chọn **Local · một máy**. Dashboard tự chạy ba Agent và ba Host trên
 
 1. Bấm **Bán vé thủ công · T01–T05**. Đây là một phiên riêng. Đợi ba Host sẵn sàng rồi bấm **Mở bán vé** và xác nhận bootstrap.
 2. Xem **Tài khoản quầy**, bấm **Mở quầy bán vé**, chọn C2 và đăng nhập bằng tài khoản B của phiên. C1 dùng A, C3 dùng C.
-3. Giữ ghế. Khi quầy đã nhận kết quả và bắt đầu đếm ngược, bấm **Ngắt S3 và tự phục hồi** rồi xác nhận. Thời hạn giữ ghế vẫn tiếp tục. Kiểm tra S2 lên Primary, S1 và S3 là Backup. Thử xác nhận mua nếu ghế còn hạn.
+3. Giữ ghế. Khi quầy bắt đầu đếm ngược, bấm **Ngắt Host** trên S3 rồi chọn **Tự động phục hồi**. Thời hạn giữ ghế vẫn tiếp tục. Kiểm tra S2 lên Primary, S1 và S3 là Backup. Thử xác nhận mua nếu ghế còn hạn.
 4. Phiên này minh họa mất Primary sau khi quầy đã nhận kết quả giữ ghế. T10 kiểm tra mất Primary trước khi quầy nhận FINAL. Phiên tay không tự chấm PASS cho T10.
 
 **Dừng cụm** đóng quầy, Host và Agent thuộc ca Local, giữ lại DB và bằng chứng. Đóng Dashboard cũng dừng các cụm do Dashboard điều khiển. Tab **Hiệu năng** dùng ca đo riêng và yêu cầu xác nhận trước khi bootstrap.
+
+### Bán vé khi S3 đang dừng
+
+1. Vào **Bán vé thủ công**, mở bán và đăng nhập quầy C1 hoặc C2. Khi đủ 3/3 Host sẵn sàng, bấm **Ngắt Host** trên thẻ Primary S3 hoặc **Ngắt S3 và chuyển quyền**.
+2. Chọn **Phục hồi thủ công** để xác nhận việc dừng Host S3 và chuyển quyền cho S2 sau khi kiểm tra. Giữ Agent, SQL và Dashboard chạy. Chọn **Tự động phục hồi** nếu muốn S3 trở lại ngay. Đóng hộp thoại để hủy.
+3. Đợi S2 là Primary, S1 là Backup và S3 hiện **OFFLINE · ĐÃ DỪNG**. Ở quầy, giữ một ghế trống rồi xác nhận mua trước khi hết hạn. Ghi lại ghế và mã vé. Mở **Log 3 Host** để kiểm tra S3 vẫn dừng trong lúc giao dịch.
+4. Khi muốn đưa S3 vào lại cụm, bấm **Phục hồi** trên thẻ S3 và xác nhận. Dashboard ghi lại StableIndex của S2 lúc yêu cầu phục hồi. Chờ S3 từ RECOVERING thành Backup cùng epoch với S2 và có Log đạt ít nhất mốc đó. Khi ngừng phát sinh giao dịch, đối chiếu chỉ số Log và vé đã bán trên ba bản sao. S2 vẫn là Primary.
+5. Nếu gián đoạn lúc chuyển quyền, dùng **Tiếp tục phục hồi** để tiếp tục đúng lựa chọn. Nếu gián đoạn khi đồng bộ S3, bấm lại **Phục hồi** trên S3 để tiếp tục cùng yêu cầu. Giữ nguyên Dashboard và ca hiện tại.
+
+Dùng một ca thủ công riêng cho giao dịch bổ sung. T10 tự kiểm tra đúng một lệnh giữ ghế của kịch bản và cho phép sự kiện hết hạn tương ứng.
 
 ### Ngắt và phục hồi Host trong Local và LAN
 
@@ -41,8 +51,8 @@ Chọn **Bán vé thủ công** để thấy ba nút trên từng thẻ. **Xem l
 | **Ngắt Host** trên S2 khi S1 đang dừng | Đọc và xác nhận cảnh báo mất quorum. Còn 1/3, Primary tạm dừng ghi. Thử giữ một ghế trống và kiểm tra giao dịch mới chưa được xác nhận. |
 | **Phục hồi** trên S2 | S2 khởi động ở RECOVERING và Rejoin từ S3. Chờ S2 BackupReady và S3 PrimaryReady rồi thử lại giao dịch. |
 | **Phục hồi** trên S1 | S1 đồng bộ từ S3. Đợi đủ 3/3 trước khi diễn tập chuyển quyền. |
-| **Ngắt Host** trên Primary S3 | Sau xác nhận, Dashboard kiểm tra biên nhận dừng và đề cử Bully, đối soát hai máy còn lại, cấp quyền S2 rồi đưa S3 trở lại làm Backup. |
-| **Ngắt Host** trên Primary S2 khi đã đủ 3/3 | Xác nhận một lượt riêng. Máy sống là S1 và S3. S3 chỉ được cấp quyền sau khi đúng ứng viên và qua đối soát. S2 trở lại làm Backup. |
+| **Ngắt Host** trên Primary S3 | Dashboard kiểm tra biên nhận dừng và đề cử Bully, đối soát S1/S2 rồi cấp quyền S2. Chọn phục hồi thủ công để giữ S3 dừng hoặc tự động để S3 trở lại làm Backup. |
+| **Ngắt Host** trên Primary S2 khi đã đủ 3/3 | Xác nhận một lượt riêng. Máy sống là S1 và S3. S3 chỉ được cấp quyền sau khi đúng ứng viên và qua đối soát. S2 trở lại làm Backup ngay hoặc khi bấm **Phục hồi** tùy lựa chọn. |
 
 Khi một Backup đang dừng, Dashboard khóa thao tác ngắt Primary. Để thử ngắt từng Backup độc lập, phục hồi máy thứ nhất trước khi ngắt máy thứ hai. Số Host sẵn sàng là trạng thái quan sát được tại thời điểm kiểm tra. Kết quả của một giao dịch vẫn cần đối chiếu riêng theo RequestId.
 
